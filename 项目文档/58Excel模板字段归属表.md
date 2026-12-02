@@ -22,7 +22,7 @@
 
 | 列 | 列名 | 归属 | 抖店侧落点 / 处理 |
 | --- | --- | --- | --- |
-| A | 规格编码（选填） | **共用** | 抖店 SKU `spec_model_code` / 商家编码；实测可留空 |
+| A | 规格编码（选填） | **共用** | 抖店 SKU 的**商家编码**（`sku_detail[].code`）与 `spec_model_code`；单规格商品留空时用「商品资料·商品编码」兜底。到店安装模板的 `sku_property_info.header` 前三列就是 sku_id/sku_price/sku_code，留空会让服务行对不上 SKU |
 | B | 区分方式1（如颜色） | **共用** | 抖店 `spec_detail[].name`（我们这单是「型号」） |
 | C | 具体选项1（如紫色） | **共用** | 抖店 `spec_detail[].spec_values[].name`（规格串 `205/45R17 88W…`） |
 | D | 区分方式2（如尺寸） | **共用但抖店未启用** | 抖店支持多维，但我们的 `sku.maxDims` 只开 1；多维矩阵未校准 |

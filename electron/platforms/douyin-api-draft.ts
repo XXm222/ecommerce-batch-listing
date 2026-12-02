@@ -1827,7 +1827,11 @@ export class DouyinApiDraft {
       skus.map((s, i) => {
         // spec_model_code 是「规格编码」，不是规格值；规格值可以很长（如轮胎全称），
         // 直接塞进编码会被后台以「规格型号限 30 字/不能含反斜杠」拒绝。
-        const specCode = String(s.code || '').trim();
+        // 单规格商品的「规格编码」留空时，用商品编码兜底（与导出的 Excel 同口径），
+        // 否则后台「商家编码」列会空着，到店安装服务也没法按 SKU 编码对行。
+        const specCode =
+          String(s.code || '').trim() ||
+          (skus.length === 1 ? String(p.code || '').trim() : '');
         if (specCode.length > 30 || /[\\\t\r\n]/.test(specCode))
           throw new ExecutionError(
             'invalid_product',
@@ -1852,8 +1856,9 @@ export class DouyinApiDraft {
           spec_detail_ids: [specValues[i].id],
           spec_model_code: specCode,
           // 「商家编码 / ERP 编码」：页面这一列写的就是 SKU 行的 code（实测：在页面里手填后
-          // 节点变成 sku_detail[0].code = 填的值）。Excel 来源是规格清单的「规格编码」列。
-          code: String((s as { code?: string }).code ?? ''),
+          // 节点变成 sku_detail[0].code = 填的值）。Excel 来源是规格清单的「规格编码」列；
+          // 单规格商品留空时用商品编码兜底，和 spec_model_code 保持一致。
+          code: specCode,
           sku_status: true,
           supplier_id: '',
           brand_country: null,
