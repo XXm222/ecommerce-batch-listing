@@ -322,6 +322,7 @@ export class DouyinCollector {
               highCents: number;
               sellNum: number;
               outProductId: string;
+              image: string;
             }[];
           }
         | null = null;
@@ -346,7 +347,7 @@ export class DouyinCollector {
         seen.set(row.productId, {
           goodsId: row.productId,
           title: row.title,
-          thumbnail: '',
+          thumbnail: imageUrlOf(row.image),
           price,
           status: undefined,
         });

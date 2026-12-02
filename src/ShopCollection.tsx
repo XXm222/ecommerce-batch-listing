@@ -68,6 +68,7 @@ export function ShopCollection({
   const [query, setQuery] = useState('');
   const search = useDeferredValue(query.trim().toLowerCase());
   const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(20);
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState(false);
@@ -105,9 +106,9 @@ export function ShopCollection({
   const filtered = state.goods.filter(
     (g) => !search || g.title.toLowerCase().includes(search) || g.goodsId.includes(search),
   );
-  const lastPage = Math.max(0, Math.ceil(filtered.length / 50) - 1),
+  const lastPage = Math.max(0, Math.ceil(filtered.length / pageSize) - 1),
     current = Math.min(page, lastPage);
-  const rows = filtered.slice(current * 50, current * 50 + 50);
+  const rows = filtered.slice(current * pageSize, current * pageSize + pageSize);
   const allChecked = !!rows.length && rows.every((g) => selected.has(g.goodsId));
   const toggle = (ids: string[], checked: boolean) =>
     setSelected((old) => {
@@ -380,6 +381,7 @@ export function ShopCollection({
                                   alt=""
                                   loading="lazy"
                                   decoding="async"
+                                  referrerPolicy="no-referrer"
                                   onLoad={(e) => {
                                     e.currentTarget.dataset.loaded = 'true';
                                   }}
@@ -525,29 +527,46 @@ export function ShopCollection({
                 {search ? `找到 ${filtered.length} 件商品` : `共 ${state.goods.length} 件商品`}
                 {lastPage > 0 ? ' · 勾选跨页保留' : ''}
               </span>
-              {lastPage > 0 ? (
-                <div>
-                  <button
-                    className="icon-button"
-                    aria-label="上一页商品"
-                    disabled={busy || !current}
-                    onClick={() => setPage(current - 1)}
-                  >
-                    <ChevronLeft size={17} aria-hidden="true" />
-                  </button>
-                  <span>
-                    {current + 1} / {lastPage + 1}
-                  </span>
-                  <button
-                    className="icon-button"
-                    aria-label="下一页商品"
-                    disabled={busy || current === lastPage}
-                    onClick={() => setPage(current + 1)}
-                  >
-                    <ChevronRight size={17} aria-hidden="true" />
-                  </button>
-                </div>
-              ) : null}
+              <div className="collection-pagination-controls">
+                <select
+                  aria-label="每页显示数量"
+                  value={pageSize}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setPage(0);
+                  }}
+                >
+                  {[20, 50, 100].map((size) => (
+                    <option key={size} value={size}>
+                      每页 {size} 条
+                    </option>
+                  ))}
+                </select>
+                {lastPage > 0 ? (
+                  <div>
+                    <button
+                      className="icon-button"
+                      aria-label="上一页商品"
+                      disabled={busy || !current}
+                      onClick={() => setPage(current - 1)}
+                    >
+                      <ChevronLeft size={17} aria-hidden="true" />
+                    </button>
+                    <span>
+                      {current + 1} / {lastPage + 1}
+                    </span>
+                    <button
+                      className="icon-button"
+                      aria-label="下一页商品"
+                      disabled={busy || current === lastPage}
+                      onClick={() => setPage(current + 1)}
+                    >
+                      <ChevronRight size={17} aria-hidden="true" />
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             </div>
           ) : null}
         </section>
