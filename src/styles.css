@@ -1,13 +1,13 @@
-:root {
+﻿:root {
   --bg: #f5f6f8;
   --surface: #fff;
   --sidebar: #f0f2f6;
   --ink: #252d3b;
   --muted: #626d7e;
   --line: #e0e5ec;
-  --primary: #3154bd;
-  --primary-hover: #24439f;
-  --soft: #edf2ff;
+  --primary: #24705f;
+  --primary-hover: #1b5a4c;
+  --soft: #eaf3f0;
   --green: #276a47;
   --green-bg: #eef7f1;
   --amber: #875710;
@@ -899,7 +899,7 @@ textarea:focus-visible,
 [tabindex]:focus-visible,
 select:focus-visible,
 summary:focus-visible {
-  outline: 2px solid #3154bd;
+  outline: 2px solid #24705f;
   outline-offset: 2px;
 }
 h1,
@@ -1399,7 +1399,7 @@ main {
   box-shadow: none;
 }
 .search:focus-within {
-  outline: 2px solid #3154bd;
+  outline: 2px solid #24705f;
   outline-offset: 2px;
 }
 .filters {
@@ -3913,9 +3913,9 @@ textarea {
   --ink-2: #5b6472;
   --ink-3: #8a93a1;
   /* 涓€涓搧鐗岃壊 */
-  --brand: #3154bd;
-  --brand-press: #24439f;
-  --brand-soft: #e9eefa;
+  --brand: #24705f;
+  --brand-press: #1b5a4c;
+  --brand-soft: #eaf3f0;
   /* 鐘舵€佸彧鍋氬皬鐐逛笌鎻忚竟 */
   --ok: #276a47;
   --warn: #875710;
