@@ -14,6 +14,33 @@ import { normalizePlatform, platformMeta, requireEnabledPlatform } from '../src/
 import type { PlatformId } from '../src/platforms';
 import type { Product, Shop, Task, StepTiming, TaskStep } from '../src/types';
 
+/** 与 src/task-progress.ts 的 executionSteps 一一对应；进度条按这个名字匹配阶段。 */
+const KNOWN_STEPS: readonly TaskStep[] = [
+  'connect',
+  'login',
+  'resources',
+  'form',
+  'basic',
+  'skus',
+  'services',
+  'images',
+  'pre_save',
+  'save',
+  'saved_fields',
+  'draft_list',
+];
+
+/**
+ * 适配器习惯把阶段名当第一个参数传、第三个参数省略（`context.step('form', work)`）。
+ * 省略时进度条就永远停在「待执行」——所以这里用名字兜底，名字不是阶段名才真的不带阶段。
+ */
+export function resolveTimingStep(name: unknown, step?: TaskStep | null): TaskStep | undefined {
+  if (step) return step;
+  return typeof name === 'string' && (KNOWN_STEPS as readonly string[]).includes(name)
+    ? (name as TaskStep)
+    : undefined;
+}
+
 export function prepareTasks(
   store: Store,
   input: { shopId: string; productIds: string[] },
@@ -293,9 +320,10 @@ export class TaskRunner {
     step?: TaskStep,
   ): Promise<T> {
     const start = performance.now();
+    const stage = resolveTimingStep(name, step);
     const timing: StepTiming = {
       name,
-      step,
+      step: stage,
       attempt: t.attempt || 1,
       startedAt: new Date().toISOString(),
       status: 'running',
@@ -303,8 +331,8 @@ export class TaskRunner {
     this.patch(t, {
       timings: [...(t.timings || []), timing],
       phase: name,
-      ...(step
-        ? { checkpoint: { step, state: 'running' as const, updatedAt: new Date().toISOString() } }
+      ...(stage
+        ? { checkpoint: { step: stage, state: 'running' as const, updatedAt: new Date().toISOString() } }
         : {}),
     });
     try {
@@ -319,8 +347,8 @@ export class TaskRunner {
       timing.durationMs = Math.round(performance.now() - start);
       this.patch(
         t,
-        step && timing.status === 'done'
-          ? { checkpoint: { step, state: 'done', updatedAt: new Date().toISOString() } }
+        stage && timing.status === 'done'
+          ? { checkpoint: { step: stage, state: 'done' as const, updatedAt: new Date().toISOString() } }
           : {},
       );
     }

@@ -67,6 +67,9 @@ export function continuationIds(tasks: Task[], current: Task): string[] {
 }
 
 export function stepProgress(task: Task, step: TaskStep) {
-  const timing = task.timings?.filter((item) => item.step === step).at(-1);
+  // 老记录的 timing 只有 name、没有 step（适配器省略了第三个参数），按名字兜底，历史任务也能显示。
+  const timing = task.timings
+    ?.filter((item) => item.step === step || (!item.step && item.name === step))
+    .at(-1);
   return timing || null;
 }
