@@ -94,7 +94,7 @@ export function SkuEditor({
               0，拼单价不能高于单买价。
             </p>
             <p>
-              规格图按目标店铺类目要求核对，可在表格内直接添加。表格里的「商品编码」就是这一行 SKU 在后台上架的商家编码，要按 ERP 逐行填：只有整件商品就一个规格时，留空才会用上面资料里的「商品编码」顶上；多规格留空就是空着写进后台（天猫没有这一列，货号单独填）。
+              规格图按目标店铺类目要求核对，可在表格内直接添加。表格里的「商品编码」是这个 SKU 在后台上架的商家编码，选填：填了按填的写，留空后台就是空的（不会拿资料页「商品编码」顶替）。天猫没有这一列，货号单独填。
             </p>
           </div>
         </details>
@@ -242,13 +242,7 @@ export function SkuEditor({
                     aria-label={`组合 ${index + 1} 商品编码`}
                     value={sku.code || ''}
                     maxLength={250}
-                    placeholder={
-                      taobao || !product.code
-                        ? '选填'
-                        : product.skus.length === 1
-                          ? `留空用 ${product.code}`
-                          : '按 ERP 填'
-                    }
+                    placeholder={taobao ? '天猫无此列' : '选填，对上 ERP 就填'}
                     onChange={(e) => change(index, { code: e.target.value })}
                   />
                 </td>

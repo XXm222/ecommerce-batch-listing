@@ -419,9 +419,6 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
         throw new Error('规格清单表头缺失或重复，请使用完整模板');
       const entries = skuSheet.slice(headerIndex + 1).filter((row) => row.some(Boolean));
       if (entries.length > 100) throw new Error('每件商品最多导入 100 个规格');
-      // 商家编码是按 SKU 对 ERP 的，只有「整件商品就一个规格」时才可以拿商品编码顶上；
-      // 多规格各自对应不同的 ERP 货号，留空就保持留空，绝不共用一个号码。
-      const singleSpec = entries.length === 1;
       p.skus = await Promise.all(
         entries.map(async (row, i) => {
           const value = (label: string) => row[header.indexOf(label)] || '';
@@ -451,10 +448,10 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
               ? options.map((o) => `${o.name}:${o.value}`).join(' / ')
               : '默认规格',
             options,
-            // 抖店后台 SKU 表那一列叫「商家编码」，一个 SKU 一个号，要对上 ERP。
-            // 单规格商品才允许拿「商品资料·商品编码」兜底；多规格留空就是留空。
-            // 淘宝（天猫 SKU 表）没有编码列，货号走 outerId，这里保持留空。
-            code: (value('规格编码') || (!taobao && singleSpec ? p.code : '') || '').trim(),
+            // 抖店后台 SKU 表那一列叫「商家编码」，选填：填了就按填的写，留空就是空着。
+            // 不再拿「商品资料·商品编码」顶上——那是本机识别用的编号，不是每条 SKU 的货号。
+            // 淘宝（天猫 SKU 表）没有编码列，货号走 outerId，这里也保持留空。
+            code: (value('规格编码') || '').trim(),
             image,
             // 淘宝模板只有一个「一口价」；两侧都写上，下游按平台各取所需。
             group: money(taobao ? value('一口价（元）') : value('拼单价（元）')),

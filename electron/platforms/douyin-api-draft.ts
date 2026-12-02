@@ -1827,10 +1827,8 @@ export class DouyinApiDraft {
       skus.map((s, i) => {
         // spec_model_code 是「规格编码」，不是规格值；规格值可以很长（如轮胎全称），
         // 直接塞进编码会被后台以「规格型号限 30 字/不能含反斜杠」拒绝。
-        // 后台这一列叫「商家编码」，一个 SKU 一个号、要和 ERP 对上，所以只有单规格商品
-        // 才允许拿「商品资料·商品编码」兜底；多规格留空就留空，绝不几个 SKU 共用一个号。
-        const singleSpec = skus.length === 1;
-        const specCode = String(s.code || '').trim() || (singleSpec ? String(p.code || '').trim() : '');
+        // 后台这一列叫「商家编码」，选填：填了按填的写，留空就空着，不拿商品资料的商品编码顶替。
+        const specCode = String(s.code || '').trim();
         if (specCode.length > 30 || /[\\\t\r\n]/.test(specCode))
           throw new ExecutionError(
             'invalid_product',

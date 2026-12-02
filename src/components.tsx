@@ -574,7 +574,7 @@ export function Recognition({
                       ) : null}
                       {key === 'code' ? (
                         <p className="quiet-note">
-                          必填，同一份资料里不能重复。抖店与拼多多会写进后台的「商家编码」；单个规格的商品，规格编码留空时用它顶上，多规格请按 ERP 逐行填规格编码。
+                          必填，同一份资料里不能重复。拼多多的商品货号（out_goods_sn）用它；抖店后台的「商家编码」在每条 SKU 各自的「商品编码」里（选填），不共用这个号码。
                         </p>
                       ) : null}
                       {key === 'category' ? (
