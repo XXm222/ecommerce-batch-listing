@@ -230,6 +230,15 @@ export function problems(p: Product, platform?: PlatformId): string[] {
     if (!/^\d+$/.test(s.stock.trim()) || Number(s.stock) > 99999999)
       out.push(`${row} 库存须为非负整数`);
   });
+  // 商家编码一个 SKU 一个号、要对上 ERP。多规格不会共用商品编码，留空就是空着写进后台，
+  // 所以这里提前点名，别等跑完才发现草稿里商家编码是空的。
+  if (!taobao && p.skus.length > 1) {
+    const blank = p.skus.filter((s) => !String(s.code || '').trim()).length;
+    if (blank)
+      out.push(
+        `${blank} 个规格（共 ${p.skus.length} 个）没填规格编码：多规格不会用商品编码顶替，留空就空着写进后台，请按 ERP 的商家编码逐行填`,
+      );
+  }
   // 到店安装：开启后每行规格都必须带轮辋直径，且只能取后台下拉里的固定文案。
   // 模板可以留空——它有两种来源：资料里填过，或这家店铺在界面上选过一次（会记在店铺上）。
   if (p.install) {
