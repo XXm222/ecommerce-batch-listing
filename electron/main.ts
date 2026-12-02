@@ -1082,10 +1082,11 @@ else {
           const kind = input?.kind === 'example' ? 'example' : 'blank';
           const platform = normalizePlatform(input?.platform);
           requireEnabledPlatform(platform);
-          // 拼多多与天猫的发品表单字段不同，模板不能通用，各带一份。
+          // 拼多多、天猫、抖店的发品表单字段各不相同，模板不能通用，各带一份。
           const names: Record<string, { blank: string; example: string }> = {
             pdd: { blank: '商品资料模板.xlsx', example: '商品资料示例.xlsx' },
             taobao: { blank: '淘宝商品资料模板.xlsx', example: '淘宝商品资料示例.xlsx' },
+            douyin: { blank: '抖店商品资料模板.xlsx', example: '抖店商品资料示例.xlsx' },
           };
           const name = (names[platform] || names.pdd)[kind];
           const label = platformMeta(platform).label;
