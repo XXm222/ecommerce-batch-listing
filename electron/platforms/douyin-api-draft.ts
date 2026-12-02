@@ -1834,7 +1834,7 @@ export class DouyinApiDraft {
         if (specCode.length > 30 || /[\\\t\r\n]/.test(specCode))
           throw new ExecutionError(
             'invalid_product',
-            `规格「${valueOf(s).slice(0, 20)}」的规格编码「${specCode.slice(0, 40)}」不合法：最多 30 字，不能含反斜杠、制表符、回车或换行`,
+            `规格「${valueOf(s).slice(0, 20)}」的商品编码「${specCode.slice(0, 40)}」不合法：最多 30 字，不能含反斜杠、制表符、回车或换行`,
             'edit_product',
           );
         const row: Record<string, unknown> = {

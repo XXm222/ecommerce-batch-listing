@@ -1,4 +1,4 @@
-const { test } = require('node:test');
+﻿const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -19,7 +19,7 @@ async function douyinProduct(t) {
   return product;
 }
 
-test('多规格商品留空规格编码时点名提醒：不会拿商品编码顶替', async (t) => {
+test('多规格商品留空商品编码时点名提醒：不会拿商品编码顶替', async (t) => {
   const base = await douyinProduct(t);
   if (!base) return;
   const product = {
@@ -31,21 +31,21 @@ test('多规格商品留空规格编码时点名提醒：不会拿商品编码�
   };
   const issues = problems(product, 'douyin');
   assert.ok(
-    issues.some((issue) => issue.includes('没填规格编码')),
+    issues.some((issue) => issue.includes('没填商品编码')),
     `应提示多规格缺商家编码，实际：${issues.join(' / ')}`,
   );
   assert.ok(
-    issues.some((issue) => issue.includes('不会用商品编码顶替')),
+    issues.some((issue) => issue.includes('不会用商品资料里的商品编码顶替')),
     '提示里要说清不会共用商品编码',
   );
 });
 
-test('单规格商品留空规格编码不算问题：执行阶段用商品编码兜底', async (t) => {
+test('单规格商品留空商品编码不算问题：执行阶段用商品编码兜底', async (t) => {
   const base = await douyinProduct(t);
   if (!base) return;
   const product = { ...base, skus: [{ ...base.skus[0], code: '' }] };
   assert.deepEqual(
-    problems(product, 'douyin').filter((issue) => issue.includes('规格编码')),
+    problems(product, 'douyin').filter((issue) => issue.includes('商品编码')),
     [],
   );
 });

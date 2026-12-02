@@ -1,4 +1,4 @@
-const test = require('node:test');
+﻿const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -593,7 +593,7 @@ test('REGRESSION: 混合本地与远程图上传必须保持主图/详情图的�
   ]);
 });
 
-test('buildBody 用规格编码而不是长规格值作为 spec_model_code', async (t) => {
+test('buildBody 用 SKU 的商品编码而不是长规格值作为 spec_model_code', async (t) => {
   const f = await fixture(t);
   const api = new DouyinApiDraft({}, f.directory, async () => {});
   const p = {
@@ -619,7 +619,7 @@ test('buildBody 用规格编码而不是长规格值作为 spec_model_code', asy
   assert.equal(body.schema.model.sku_detail.value[0].spec_model_code, 'QA-001');
 });
 
-test('buildBody 拒绝超长或含反斜杠的规格编码', async (t) => {
+test('buildBody 拒绝超长或含反斜杠的商品编码', async (t) => {
   const f = await fixture(t);
   const api = new DouyinApiDraft({}, f.directory, async () => {});
   for (const code of ['x'.repeat(31), 'QA\\001', 'QA\t001']) {
@@ -638,7 +638,7 @@ test('buildBody 拒绝超长或含反斜杠的规格编码', async (t) => {
           schema: { context: { shop_id: shop.douyinShopId }, model: {}, global: {} },
           imageUrls: ['main1', 'main2', 'main3'],
         }),
-      /规格编码/,
+      /商品编码/,
     );
   }
 });

@@ -94,7 +94,7 @@ export function SkuEditor({
               0，拼单价不能高于单买价。
             </p>
             <p>
-              规格图按目标店铺类目要求核对，可在表格内直接添加。规格编码要按 ERP 的商家编码逐行填：只有整件商品就一个规格时，留空才会用上面「商品编码」顶上；多规格留空就是空着写进后台（天猫没有这一列，货号单独填）。
+              规格图按目标店铺类目要求核对，可在表格内直接添加。表格里的「商品编码」就是这一行 SKU 在后台上架的商家编码，要按 ERP 逐行填：只有整件商品就一个规格时，留空才会用上面资料里的「商品编码」顶上；多规格留空就是空着写进后台（天猫没有这一列，货号单独填）。
             </p>
           </div>
         </details>
@@ -143,7 +143,7 @@ export function SkuEditor({
                 <th key={price.key}>{price.label}</th>
               ))}
               {showRim ? <th>轮辋直径</th> : null}
-              <th>规格编码</th>
+              <th>商品编码</th>
               <th className="sku-actions-col">
                 <span className="sr-only">操作</span>
               </th>
@@ -239,7 +239,7 @@ export function SkuEditor({
                 <td>
                   <input
                     disabled={disabled}
-                    aria-label={`组合 ${index + 1} 规格编码`}
+                    aria-label={`组合 ${index + 1} 商品编码`}
                     value={sku.code || ''}
                     maxLength={250}
                     placeholder={

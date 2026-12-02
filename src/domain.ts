@@ -236,7 +236,7 @@ export function problems(p: Product, platform?: PlatformId): string[] {
     const blank = p.skus.filter((s) => !String(s.code || '').trim()).length;
     if (blank)
       out.push(
-        `${blank} 个规格（共 ${p.skus.length} 个）没填规格编码：多规格不会用商品编码顶替，留空就空着写进后台，请按 ERP 的商家编码逐行填`,
+        `${blank} 个规格（共 ${p.skus.length} 个）没填商品编码：多规格不会用商品资料里的商品编码顶替，留空就空着写进后台，请按 ERP 的商家编码逐行填`,
       );
   }
   // 到店安装：开启后每行规格都必须带轮辋直径，且只能取后台下拉里的固定文案。
