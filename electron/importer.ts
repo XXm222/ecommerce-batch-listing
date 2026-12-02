@@ -72,6 +72,10 @@ function skuHeader(label: string): string {
     '轮辋直径（选填）': '轮辋直径',
     '轮辋直径（英寸）': '轮辋直径',
     '规格编码（选填）': '规格编码',
+    // 抖店模板把这一列写成「商家编码（规格编码）」，因为抖店后台 SKU 表里叫商家编码。
+    '商家编码（规格编码）': '规格编码',
+    '商家编码(规格编码)': '规格编码',
+    '商家编码（规格编码，选填）': '规格编码',
   };
   return aliases[compact] || label;
 }
@@ -390,8 +394,8 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
         ? (['一口价（元）'] as const)
         : (['拼单价（元）', '单买价（元）'] as const);
       const required = [
-        // 规格编码：天猫 SKU 表没有这一列，淘宝模板不提供，因此只对拼多多必填。
-        ...(taobao ? [] : (['规格编码'] as const)),
+        // 规格编码不是必填：抖店单规格商品会用「商品资料·商品编码」兜底，天猫 SKU 表压根没这一列，
+        // 拼多多缺编码由执行阶段/后台拦，不在这里卡住导入。
         '规格一名称',
         '规格一值',
         '规格二名称',
