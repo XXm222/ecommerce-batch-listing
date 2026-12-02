@@ -545,9 +545,17 @@ test('直接入库保留图片和实际库存，跳过已编辑的同来源商�
     await c.saveToLibrary(['101'], exists, save);
     assert.equal(logins, 2);
     assert.deepEqual(await fs.readdir(cache), []);
-    const disk = await Store.open(dir);
+    // 单写入者锁占着真实目录，读回要看一份快照，等价"另一个实例重启后读盘"。
+    const snapshot = await fs.mkdtemp(path.join(os.tmpdir(), 'collect-snapshot-'));
+    for (const name of await fs.readdir(dir)) {
+      if (name === 'workspace.lock') continue;
+      await fs.cp(path.join(dir, name), path.join(snapshot, name), { recursive: true });
+    }
+    const disk = await Store.open(snapshot);
     assert.deepEqual(disk.all('products'), store.all('products'));
     assert.deepEqual(disk.all('assets'), store.all('assets'));
+    disk.close();
+    await fs.rm(snapshot, { recursive: true, force: true });
     c.readGoods = async (g, temp) => {
       const [p] = await parseWorkbook(path.resolve('resources/templates/商品资料示例.xlsx'), temp);
       p.code = '用户已修改';

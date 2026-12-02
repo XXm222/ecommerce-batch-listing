@@ -151,16 +151,21 @@ export function newProduct(code = '', title = ''): Product {
     templateFormat: '逐项填写',
   };
 }
-export function problems(p: Product): string[] {
+/**
+ * 商品资料完整度检查。`platform` 目前只用来放宽抖店的属性白名单：
+ * 抖店类目属性由 schema 决定，不像拼多多那几项固定中文名。
+ */
+export function problems(p: Product, platform?: PlatformId): string[] {
   const out: string[] = [];
   const taobao = isTaobaoProduct(p);
+  const douyin = platform === 'douyin';
   for (const [key, label] of [
     ['code', '商品编码'],
     ['title', '商品标题'],
     ['category', '商品类目'],
     // 「参考价」与「发货承诺」都是拼多多口径：天猫发品表单里没有这两个字段
-    // （天猫只有一个「发货时间」，由商品资料的 taobao.deliveryTime 表达）。
-    ...(taobao
+    // （天猫只有一个「发货时间」，由商品资料的 taobao.deliveryTime 表达），抖店由 schema 驱动。
+    ...(taobao || douyin
       ? []
       : ([
           ['reference', '参考价'],
@@ -250,7 +255,9 @@ export function problems(p: Product): string[] {
       out.push(`类目属性${a.name || '名称'}未填写完整`);
     if (
       attributes.has(a.name.trim()) ||
-      ['材质', '适用人群', '是否可折叠', '品牌', '商品品牌', '授权品牌'].includes(a.name.trim())
+      // 抖店的品牌/材质这些都是类目属性本身，不是拼多多那几个保留字段，不能按重复报。
+      (!douyin &&
+        ['材质', '适用人群', '是否可折叠', '品牌', '商品品牌', '授权品牌'].includes(a.name.trim()))
     )
       out.push(`类目属性重复：${a.name}`);
     attributes.add(a.name.trim());
@@ -440,9 +447,36 @@ export function productChanges(before: Product, after: Product) {
   }
   return changes;
 }
-export function resolveShopName(name: string): string {
+export function shopNameFromAccount(account: string): string {
+  const text = account.trim();
+  const index = text.search(/[:：]/);
+  return index > 0 && text.slice(index + 1).trim() ? text.slice(0, index).trim() : '';
+}
+/**
+ * 决定这条店铺记录最终保存的名称。
+ *
+ * 手填永远优先：后台店铺名称才是权威值，登录账号的前半段只是「主账号名」，
+ * 很多商家两者并不相同（主账号 `邓禄普`，店铺 `邓禄普黑豆专卖店`），
+ * 所以不能让推导结果覆盖用户输入，推导只在用户留空时兜底。
+ *
+ * 后四个参数可选：不传时就是拼多多那种「必须手填名称」的老行为。
+ */
+export function resolveShopName(
+  name: string,
+  account = '',
+  isNew = false,
+  deriveName = false,
+  derived = '',
+): string {
   const typed = name.trim();
-  if (!typed) throw new Error('请填写与后台一致的店铺名称');
-  if (typed.length > 50) throw new Error('店铺名称须为 1 至 50 个字符');
-  return typed;
+  const fallback = isNew && deriveName ? String(derived || shopNameFromAccount(account)).trim() : '';
+  if (!typed && !fallback)
+    throw new Error(
+      deriveName
+        ? '请填写与后台一致的店铺名称；登录账号可按“店铺名:子账号”填写'
+        : '请填写与后台一致的店铺名称',
+    );
+  const resolved = typed || fallback;
+  if (resolved.length > 50) throw new Error('店铺名称须为 1 至 50 个字符');
+  return resolved;
 }

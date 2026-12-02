@@ -15,7 +15,7 @@ export type ImageTarget = { kind: 'main' | 'detail' | 'sku'; index?: number };
 export type InstallService = {
   /** 到店安装类型：配送到店 / 配送到家。 */
   delivery: 'store' | 'home';
-  /** 后台服务模板 ID，形如 SIST_111111111111111117。 */
+  /** 后台服务模板 ID，形如 SIST_418714932725772662。 */
   template: string;
 };
 export type Sku = {
@@ -30,7 +30,16 @@ export type Sku = {
   rim?: string;
 };
 export type ProductAttribute = { name: string; value: string; required: boolean };
-export type Services = { sevenDay: string; invoice: string; authenticity: string };
+export type Services = {
+  sevenDay: string;
+  invoice: string;
+  authenticity: string;
+  /**
+   * 抖店的到店安装：后台要的是「模板名 或 模板数字 ID」二选一
+   * （拼多多那套走 install + sku.rim，两者互不影响）。
+   */
+  storeInstallation?: { templateId?: string; templateName?: string };
+};
 /**
  * 淘宝/天猫发品专有设置。拼多多模板没有这些项，因此整体可选：
  * 只有 `taobao` 存在时，才是淘宝模板导入的商品。
@@ -51,6 +60,7 @@ export type TaobaoListing = {
   auctionPoint: string;
 };
 export type Product = {
+  /** 采集来源：这条资料是从哪家店的哪个商品采来的（0.1.67 起用于去重与回填）。 */
   collectionSource?: { shopId: string; goodsId: string };
   id: string;
   code: string;
@@ -66,6 +76,12 @@ export type Product = {
   shipping: string;
   freight: string;
   expectedShop: string;
+  /** 绑定的店铺记录 ID：执行时优先用它（店铺改名不受影响），留空才按 expectedShop 名称解析。 */
+  shopId?: string;
+  /** 拼多多叶子类目 ID，按店铺资质核验；category 文本仅供显示。 */
+  pddCategoryId?: number;
+  /** 该类目 ID 对应的店铺，店铺改变时必须重选类目。 */
+  pddCategoryShopId?: string;
   demo: boolean;
   source: string;
   skus: Sku[];
@@ -77,8 +93,6 @@ export type Product = {
   threeToFour?: string[];
   whiteBg?: string[];
   usp?: string[];
-  /** 商品视频 ID（视频空间里的 videoId，先人工上传一次再复用）。 */
-  videoId?: string;
   /** 淘宝发品设置；拼多多商品为 undefined。 */
   taobao?: TaobaoListing;
   images: Record<string, Asset>;
@@ -89,12 +103,32 @@ export type Product = {
   /** 到店安装服务；未开启时为 undefined。 */
   install?: InstallService;
   demoDeclared?: boolean;
+  /** 抖店专属：导购短标题（≤30 字）。 */
+  shortTitle?: string;
+  /** 抖店专属：价格库存、上下架等标量节点覆盖。 */
+  sale?: Record<string, unknown>;
+  /** 抖店专属：表单节点覆盖，执行时仍按平台白名单校验。 */
+  fields?: Record<string, unknown>;
+  /** 商品视频 ID（视频空间里的 videoId，先人工上传一次再复用）。 */
+  videoId?: string;
+};
+export type ShopLoginMode = 'password' | 'sms';
+export type ShopLoginObservation = {
+  status:
+    | 'awaiting_verification'
+    | 'verified'
+    | 'logged_in_unverified'
+    | 'not_logged_in'
+    | 'shop_mismatch';
+  checkedAt: string;
 };
 export type Shop = {
   id: string;
   name: string;
   account: string;
   credentialsSaved: boolean;
+  /** 抖店可选短信验证码人工登录；默认值兼容旧账号密码店铺。 */
+  loginMode?: ShopLoginMode;
   updatedAt: string;
   /** 旧资料没有该字段，读取时按拼多多处理，见 platforms.ts。 */
   platform?: PlatformId;
@@ -109,13 +143,25 @@ export type Shop = {
   accountKind?: AccountKind;
   /** 最近一次写入绑定的时间。 */
   boundAt?: string;
+  /** 持久化的登录观察记录；仅是历史状态，不代表当前浏览器仍登录或身份已绑定。 */
+  loginObservation?: ShopLoginObservation;
+  /** 最近一次核验时页面里的登录账号 uid（账号级指纹，用于发现换号，不能当店铺编号）。 */
+  loginUid?: string;
   /**
    * 这家店惯用的到店安装模板。资料里没填模板时用它，
    * 运营只在界面上选一次，之后新建商品自动带上。
    */
   installTemplate?: { id: string; label: string };
+  /**
+   * 抖店稳定店铺编号（getSchema.context.shop_id）。首次核对时读取，
+   * 运营确认后绑定；换账号或换平台必须作废，不能沿用旧店。
+   */
+  douyinShopId?: string;
+  /** 抖店店铺编号的绑定时间。 */
+  douyinBoundAt?: string;
 };
 export type ShopGoods = {
+  /** 这一条要走「导出成 Excel 文件」还是「存进商品库」。 */
   operation?: 'file' | 'library';
   goodsId: string;
   title: string;
@@ -139,7 +185,15 @@ export type CollectionState = {
   exportIds?: string[];
 };
 export type ShopLoginStatus =
-  'running' | 'succeeded' | 'verification_required' | 'credentials_rejected' | 'failed';
+  | 'running'
+  | 'succeeded'
+  | 'verification_required'
+  | 'credentials_rejected'
+  | 'not_logged_in'
+  | 'shop_mismatch'
+  | 'identity_unknown'
+  | 'logged_in_unverified'
+  | 'failed';
 export type ShopLoginEvent = {
   name: string;
   startedAt: string;
@@ -148,6 +202,9 @@ export type ShopLoginEvent = {
 };
 export type ShopLoginResult = {
   shopId: string;
+  /** Login flow mode: password/email or SMS. */
+  loginMode?: ShopLoginMode;
+  attemptId?: string;
   status: ShopLoginStatus;
   message: string;
   startedAt: string;
@@ -171,7 +228,20 @@ export type TaskStep =
   | 'saved_fields'
   | 'draft_list';
 export type RecoveryAction =
-  'retry' | 'inspect_form' | 'readback' | 'edit_product' | 'confirm_shop' | 'restart_form';
+  | 'retry'
+  | 'inspect_form'
+  | 'readback'
+  | 'edit_product'
+  | 'confirm_shop'
+  | 'restart_form'
+  /** 抖店：类目 / 属性 / 规格模板要重新拉一次 */
+  | 'resources'
+  /** 抖店：等分步向导的表单渲染出来 */
+  | 'wait_form_ready'
+  /** 抖店：关掉挡路的提示弹层 */
+  | 'dismiss_notice'
+  /** 抖店：等主图上传完成 */
+  | 'wait_uploads';
 export type TaskErrorCode =
   | 'invalid_product'
   | 'shop_changed'
@@ -183,6 +253,7 @@ export type TaskErrorCode =
   | 'upload_uncertain'
   | 'unsupported_category_spec'
   | 'save_uncertain'
+  | 'saved_mismatch'
   | 'paused'
   | 'platform_changed';
 export type BackendCheck = {
@@ -191,7 +262,7 @@ export type BackendCheck = {
   status: 'pending' | 'passed' | 'failed' | 'not_checked' | 'not_applicable';
   message?: string;
   checkedAt?: string;
-  stage?: 'form' | 'saved';
+  stage?: 'form' | 'pre_save' | 'saved';
 };
 export type StepTiming = {
   name: string;
@@ -213,8 +284,8 @@ export type Task = {
   status: TaskStatus;
   time: string;
   productSnapshot: Product;
-  /** New PDD tasks use API; absent on legacy tasks. Retries keep their original writer. */
-  executionMode?: 'pdd_api';
+  /** 新建拼多多/抖店任务分别走 API；旧任务缺省时保留原执行方式。 */
+  executionMode?: 'pdd_api' | 'douyin_api';
   apiDraft?: {
     createAttemptedAt?: string;
     commitId?: string;
@@ -224,6 +295,8 @@ export type Task = {
     uploads?: Record<string, { url: string; width: number; height: number }>;
     /** 到店安装模板在页面下拉里解析出来的模板 ID（资料里填名字时用）。 */
     installTemplateId?: string;
+    /** 抖店：保存成功后回写的商品编号，重跑时用它更新同一条而不是再建一条。 */
+    productId?: string;
   };
   backendChecks?: BackendCheck[];
   phase?: string;
@@ -241,7 +314,13 @@ export type Task = {
   runElapsedMs?: number;
   revision?: number;
   clearedAt?: string | null;
-  shopSnapshot?: { name: string; account: string; updatedAt: string; platform?: PlatformId };
+  shopSnapshot?: {
+    name: string;
+    account: string;
+    updatedAt: string;
+    platform?: PlatformId;
+    douyinShopId?: string;
+  };
   checkpoint?: { step: TaskStep; state: 'running' | 'done'; updatedAt: string };
   error?: {
     code: TaskErrorCode;
@@ -315,6 +394,7 @@ export type ShopInput = {
   account: string;
   password: string;
   platform?: PlatformId;
+  loginMode?: ShopLoginMode;
 };
 export type BrowserConnectionStatus = {
   state:
@@ -348,15 +428,42 @@ export type UpdateState = {
   message?: string;
   currentNotes?: string;
 };
+/**
+ * 从当前已打开的抖店页面只读提取的品牌候选。
+ * 该契约不给渲染层任何浏览器动作能力。
+ */
+export type DouyinBrandCandidate = { label: string; id: string | null };
+export type DouyinCategoryMappingPreview = {
+  status: 'invalid' | 'unmapped' | 'mapped';
+  sources: Array<'global' | 'shop'>;
+  errors: string[];
+  warnings: string[];
+  mapping?: {
+    sourcePath: string;
+    targetPath: string[];
+    expectedLeafId: string | null;
+    plugin: 'generic' | 'tire';
+  };
+};
+export type DouyinBrandProbeResult =
+  | { status: 'not_3c_page'; leafId: string | null }
+  | { status: 'unavailable'; reason: string }
+  | { status: 'empty' }
+  | { status: 'candidates_without_id'; candidates: DouyinBrandCandidate[] }
+  | { status: 'unique'; candidate: { label: string; id: string } }
+  | { status: 'multiple'; candidates: Array<{ label: string; id: string }> };
+
 export interface DesktopApi {
   collectionState(): Promise<CollectionState>;
   collectShop(shopId: string): Promise<CollectionState>;
   exportShopGoods(goodsIds: string[]): Promise<CollectionState | null>;
+  /** 把在售商品直接存进商品库（0.1.67 起与「导出 Excel」并列的一条路）。 */
   saveShopGoodsToLibrary(shopId: string, goodsIds: string[]): Promise<CollectionState>;
   cancelCollection(): Promise<void>;
   showCollectionFile(): Promise<void>;
   onCollectionChanged(listener: (state: CollectionState) => void): () => void;
   exportProduct(product: Product): Promise<string | null>;
+  /** 把商品库里选中的资料一次导出成一个 Excel。 */
   exportSavedProducts(ids: string[]): Promise<string | null>;
   updateState(): Promise<UpdateState>;
   checkUpdate(): Promise<UpdateState>;
@@ -381,12 +488,34 @@ export interface DesktopApi {
   saveShop(input: ShopInput): Promise<Workspace>;
   /** 读后台「配送到店模板」下拉里的模板，给界面做下拉用。 */
   installTemplates(productId: string): Promise<{ label: string; value: string }[]>;
+  /** 严格只读当前已打开的抖店页面品牌候选；不会建立或改变浏览器会话。 */
+  probeDouyinVisibleBrand(shopId: string): Promise<DouyinBrandProbeResult>;
+  /** 只读预览当前店会采用的来源类目映射；不访问平台或浏览器。 */
+  previewDouyinCategoryMapping(input: {
+    shopId: string;
+    sourcePath: string;
+  }): Promise<DouyinCategoryMappingPreview>;
+  /** 类目树：roots 一级、children 子级、detail 反查全路径（全部来自商家后台）。 */
+  categories(input: {
+    kind: 'roots' | 'children' | 'detail';
+    id?: number;
+    /** 必须传商品 ID；IPC 按商品绑定的店铺读取类目树。 */
+    productId: string;
+  }): Promise<
+    | { id: number; name: string; leaf: boolean }[]
+    | { id: number; path: string; names: string[]; leaf: boolean }
+    | undefined
+  >;
   /** 把这件商品的模板记到店铺上，下次新建商品自动带。 */
   bindInstallTemplate(
     productId: string,
     template: { id: string; label: string },
   ): Promise<Workspace>;
-  loginShop(input: { id: string; mode: 'relogin' | 'check' }): Promise<ShopLoginResult>;
+  loginShop(input: {
+    id: string;
+    mode: 'relogin' | 'check';
+    attemptId?: string;
+  }): Promise<ShopLoginResult>;
   onShopLoginChanged(listener: (result: ShopLoginResult) => void): () => void;
   prepareTasks(input: {
     shopId: string;

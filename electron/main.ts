@@ -21,6 +21,7 @@ import type { ImportFailure } from './importer';
 import { prepareTasks, TaskRunner } from './task-runner';
 import { pickShop } from './shop-pick';
 import { PlatformRegistry } from './platforms/registry';
+import { loadDouyinProfile, previewDouyinCategoryMapping } from './platforms/douyin-profile';
 import { ShopLoginError } from './platforms/shop-login';
 import { ExecutionError } from './execution';
 import {
@@ -529,6 +530,48 @@ else {
         return net.fetch(pathToFileURL(path.join(assetsDir(), id)).toString());
       });
       handler('workspace:load', workspace);
+      /**
+       * 严格只读入口：只将内部店铺 ID 交给抖店 runtime 的固定探针。
+       * 不建立 bridge、不登录、不导航、不触发任何 store 写入。
+       */
+      handler('douyin:probe-visible-brand', async (input: unknown) => {
+        const shopId =
+          input && typeof input === 'object' && typeof (input as { shopId?: unknown }).shopId === 'string'
+            ? (input as { shopId: string }).shopId.trim()
+            : '';
+        if (!shopId || shopId.length > 128)
+          return { status: 'unavailable' as const, reason: '店铺编号无效' };
+        const shop = store.all<Shop>('shops').find((current) => current.id === shopId);
+        if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+          return { status: 'unavailable' as const, reason: '所选店铺不是已保存的抖店店铺' };
+        const runtime = platforms.forShop(shop);
+        if (!runtime.probeVisibleBrand)
+          return { status: 'unavailable' as const, reason: '当前平台没有只读品牌探针' };
+        return runtime.probeVisibleBrand(shop);
+      });
+      /**
+       * 纯本地预览：读取当前 userData 的 profile 层级并计算映射，
+       * 不触碰 bridge、网络、店铺记录或任务。
+       */
+      handler('douyin:preview-category-mapping', (input: unknown) => {
+        const value = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+        const shopId = typeof value.shopId === 'string' ? value.shopId.trim() : '';
+        const sourcePath = typeof value.sourcePath === 'string' ? value.sourcePath : '';
+        if (!shopId || shopId.length > 128)
+          return { status: 'invalid' as const, sources: [], errors: ['店铺编号无效'], warnings: [] };
+        if (sourcePath.length > 500)
+          return { status: 'invalid' as const, sources: [], errors: ['来源类目过长'], warnings: [] };
+        const shop = store.all<Shop>('shops').find((current) => current.id === shopId);
+        if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+          return { status: 'invalid' as const, sources: [], errors: ['所选店铺不是已保存的抖店店铺'], warnings: [] };
+        const loaded = loadDouyinProfile(app.getPath('userData'), shop.id);
+        return previewDouyinCategoryMapping(
+          loaded.profile,
+          sourcePath,
+          loaded.sources,
+          loaded.warnings,
+        );
+      });
       handler('browser:connection', () => bridgeSetup.start());
       handler(
         'browser:export-extension',

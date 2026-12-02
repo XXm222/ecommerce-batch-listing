@@ -56,6 +56,9 @@ const api: DesktopApi = {
   saveProducts: (products) => call('products:save', products),
   saveShop: (input) => call('shops:save', input),
   installTemplates: (productId) => call('shops:install-templates', productId),
+  probeDouyinVisibleBrand: (shopId) => call('douyin:probe-visible-brand', { shopId }),
+  previewDouyinCategoryMapping: (input) => call('douyin:preview-category-mapping', input),
+  categories: (input) => call('categories:query', input),
   bindInstallTemplate: (productId, template) =>
     call('shops:bind-template', { productId, template }),
   loginShop: (input) => call('shops:login', input),

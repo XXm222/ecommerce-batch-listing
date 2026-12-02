@@ -1,0 +1,19 @@
+{
+  "shopId": "216893465",
+  "category": {
+    "pinnedLeafId": "1000010524"
+  },
+  "shopName": "邓禄普Dunlop官方旗舰店",
+  "services": {
+    "templateId": "7637900460272713999",
+    "skuProps": {
+      "1365": "单条",
+      "5608": "普通轮胎",
+      "5663": "16-17寸"
+    }
+  },
+  "title": {
+    "prefix": "",
+    "suffix": ""
+  }
+}

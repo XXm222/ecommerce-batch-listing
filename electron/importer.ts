@@ -95,6 +95,58 @@ export function parseInstall(values: Record<string, string>): InstallService | u
   return { delivery, template };
 }
 
+/** 把抖店专属行/列写进商品；空值跳过，未提供的可选列也按空值处理。 */
+function applyDouyinSettings(p: Product, value: (label: string) => string): void {
+  const shortTitle = value('导购短标题').trim();
+  if (shortTitle) p.shortTitle = shortTitle.slice(0, 30);
+  const installTemplate = value('到店安装模板').trim();
+  if (installTemplate)
+    // 页面上能看见的是模板名；只有填纯数字时才当内部 id。
+    p.services = {
+      sevenDay: p.services?.sevenDay ?? '',
+      invoice: p.services?.invoice ?? '',
+      authenticity: p.services?.authenticity ?? '',
+      storeInstallation: /^\d{6,}$/.test(installTemplate)
+        ? { templateId: installTemplate }
+        : { templateName: installTemplate },
+    };
+  const sale: Record<string, unknown> = { ...(p.sale || {}) };
+  const setSale = (label: string, node: string, conv: (v: string) => unknown) => {
+    const raw = value(label).trim();
+    if (!raw) return;
+    const next = conv(raw);
+    if (typeof next === 'number' && !Number.isFinite(next))
+      throw new Error(`「${label}」必须填数字`);
+    sale[node] = next;
+  };
+  // 模板里给人看的是中文，节点要的是数字码，这里统一翻译一次。
+  const SALE_CODES: Record<string, Record<string, string>> = {
+    '发货模式': { '现货': '0', '预售': '1', '全款预售': '2' },
+    '发货时效': { '当日发': '0', '次日发': '1', '48小时': '2', '48小时内': '2' },
+    '库存计数': { '下单减库存': '0', '付款减库存': '1' },
+    '上架状态': { '立即上架': '0', '放入仓库': '1' },
+  };
+  const codeOf = (label: string, v: string): string => {
+    const table = SALE_CODES[label];
+    if (!table) return v;
+    if (/^\d+$/.test(v)) return v;
+    const hit = table[v];
+    if (hit === undefined)
+      throw new Error(`「${label}」只能填写 ${Object.keys(table).join(' / ')}`);
+    return hit;
+  };
+  setSale('发货模式', 'presell_type', (v) => codeOf('发货模式', v));
+  setSale('发货时效', 'delivery_delay_day', (v) => codeOf('发货时效', v));
+  setSale('库存计数', 'reduce_type', (v) => codeOf('库存计数', v));
+  setSale('限购数量', 'max_buy_num', (v) => Number(v));
+  setSale('上架状态', 'start_sale_type', (v) => codeOf('上架状态', v));
+  setSale('开启参考价', 'reference_price_enable', (v) => ['true', '是', '1', '开启'].includes(v));
+  // 「运费模板」在抖店要模板 id；纯数字时当 id 用，名字仍保留在 freight 上。
+  const freight = value('运费模板').trim();
+  if (/^\d{6,}$/.test(freight)) sale.freight_id = freight;
+  if (Object.keys(sale).length) p.sale = sale;
+}
+
 export async function parseWorkbook(file: string, assetsDir?: string): Promise<Product[]> {
   const raw = await fs.readFile(file);
   if (raw.length > 80 * 1024 * 1024) throw new Error('含图片的单个 Excel 不能超过 80MB');
@@ -300,6 +352,7 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
     };
     const install = parseInstall(values);
     if (install) p.install = install;
+    applyDouyinSettings(p, (label) => values[label] || '');
     p.skus = [
       {
         spec: '默认规格',
@@ -441,6 +494,8 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
           ]
         : [
             ['轮播图', 'main', 10],
+            ['3:4主图', 'threeToFour', 5],
+            ['白底图', 'whiteBg', 1],
             ['详情图', 'detail', 50],
           ]
     ) as readonly (readonly [
@@ -528,6 +583,7 @@ export async function parseWorkbook(file: string, assetsDir?: string): Promise<P
         到店安装类型: value('到店安装类型'),
         到店安装模板: value('到店安装模板'),
       });
+      applyDouyinSettings(p, value);
       p.main = value('主图文件')
         .split(/[;；]/)
         .map((s) => s.trim())

@@ -11,11 +11,11 @@ const {
   requireEnabledPlatform,
 } = require('../dist-electron/src/platforms.js');
 
-test('平台清单固定为拼多多和淘宝，默认平台为拼多多', () => {
-  assert.deepEqual([...PLATFORM_IDS], ['pdd', 'taobao']);
-  assert.deepEqual([...PLATFORM_ORDER], ['pdd', 'taobao']);
+test('平台清单固定为拼多多、淘宝和抖店，默认平台为拼多多', () => {
+  assert.deepEqual([...PLATFORM_IDS], ['pdd', 'taobao', 'douyin']);
+  assert.deepEqual([...PLATFORM_ORDER], ['pdd', 'taobao', 'douyin']);
   assert.equal(DEFAULT_PLATFORM, 'pdd');
-  assert.deepEqual(Object.keys(PLATFORMS), ['pdd', 'taobao']);
+  assert.deepEqual(Object.keys(PLATFORMS), ['pdd', 'taobao', 'douyin']);
 });
 
 test('旧资料缺失或非法平台字段一律按拼多多处理，不做破坏性迁移', () => {

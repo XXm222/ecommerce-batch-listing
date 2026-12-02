@@ -63,6 +63,22 @@ export function accountKey(account: string): string {
   return asciiLower(normalizePddAccount(account));
 }
 
+/**
+ * 从「店铺名:子账号」里取出可以当店铺名称用的那一段。
+ * 主账号是手机号、邮箱、纯数字 ID 时返回空串 —— 那种账号的前半段是账号名，
+ * 不是店名，拿它当店铺名称只会让后续核对永远对不上。
+ */
+export function derivableShopName(account: string): string {
+  const text = normalizePddAccount(account);
+  const index = text.indexOf(':');
+  if (index <= 0) return '';
+  const head = text.slice(0, index).trim();
+  if (!head || head.length > 50) return '';
+  if (/[*]/.test(head)) return '';
+  if (accountKind(head) !== 'plain') return '';
+  return head;
+}
+
 /** 账号里是否含掩码字符（后台会把账号显示成 `邓*普:珠*`，那种不能当完整账号存）。 */
 export function isMaskedAccount(account: string): boolean {
   return /[*]/.test(normalizePddAccount(account));

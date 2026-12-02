@@ -1,0 +1,34 @@
+{
+  "fixture": "真实 3C 手机数据线 schema 的脱敏结构投影（2026-11-30）",
+  "context": {
+    "shop_id": "fixture-shop-3c",
+    "category_id": "1000007177",
+    "operation_type": "normal",
+    "version": "fixture"
+  },
+  "global": {},
+  "model": {
+    "title": {},
+    "pic": {},
+    "main_image_three_to_four": {},
+    "white_background_pic": {},
+    "description": {},
+    "short_product_name": {},
+    "spec_detail": {},
+    "sku_detail": {},
+    "freight_id": {},
+    "privilege_service": {},
+    "after_sale": {},
+    "category_properties": {
+      "items": [
+        { "id": "1687", "label": "品牌", "required": true, "additions": { "ui_type": "select" }, "options": [] },
+        { "id": "1493", "label": "型号", "required": true, "additions": { "ui_type": "text" } },
+        { "id": "1374", "label": "适用型号", "required": true, "additions": { "ui_type": "text" } },
+        { "id": "2540", "label": "接口类型", "required": true, "additions": { "ui_type": "text" } },
+        { "id": "3142", "label": "生产厂家", "required": true, "additions": { "ui_type": "text" } },
+        { "id": "412", "label": "长度", "required": false, "additions": { "ui_type": "measure" } },
+        { "id": "1880", "label": "产地", "required": false, "additions": { "ui_type": "select" }, "options": [ { "value_id": 1, "value_name": "测试产地" } ] }
+      ]
+    }
+  }
+}

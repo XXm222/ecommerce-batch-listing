@@ -6,6 +6,12 @@ import { safeImageName } from '../src/domain';
 import { RIM_OPTIONS } from '../src/pdd-rim';
 import type { Asset, Product } from '../src/types';
 const uuid = /^[a-f0-9-]{36}$/i;
+/** 抖店的 sale/fields 是嵌套节点：只接受纯对象，数组和类实例一律拒绝。 */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
 export function sanitizeProducts(
   store: Store,
   input: unknown,
@@ -38,9 +44,41 @@ export function sanitizeProducts(
       'source',
       'templateFormat',
     ] as const) {
+      // 抖店/淘宝模板没有拼多多那几列（材质、适用人群、是否可折叠…），缺列按空串存，
+      // 不能因为「这个平台用不到」就整份商品保存失败。
+      if (raw[key] === undefined || raw[key] === null) {
+        p[key] = '';
+        continue;
+      }
       if (typeof raw[key] !== 'string' || raw[key].length > 2000)
-        throw new Error('商品字段内容不正确');
+        throw new Error(`商品字段「${key}」内容不正确`);
       p[key] = raw[key].trim();
+    }
+    // 抖店专属字段：导购短标题、价格库存覆盖、表单节点覆盖。
+    if (raw.shortTitle !== undefined) {
+      if (typeof raw.shortTitle !== 'string' || raw.shortTitle.length > 30)
+        throw new Error('导购短标题不能超过 30 字');
+      p.shortTitle = raw.shortTitle.trim();
+    }
+    if (raw.sale !== undefined) {
+      if (!isPlainObject(raw.sale)) throw new Error('抖店价格库存设置不正确');
+      const entries = Object.entries(raw.sale).map(([key, value]) => {
+        if (
+          value !== undefined &&
+          typeof value !== 'string' &&
+          typeof value !== 'number' &&
+          typeof value !== 'boolean'
+        )
+          throw new Error('抖店价格库存设置只能包含字符串、数字或布尔值');
+        if (typeof value === 'number' && !Number.isFinite(value))
+          throw new Error('抖店价格库存设置中的数字必须有限');
+        return [key, value] as const;
+      });
+      p.sale = Object.fromEntries(entries);
+    }
+    if (raw.fields !== undefined) {
+      if (!isPlainObject(raw.fields)) throw new Error('抖店字段设置不正确');
+      p.fields = { ...raw.fields };
     }
     if (!p.code || p.code.length > 100 || codes.has(p.code))
       throw new Error('商品编码须填写且不能重复');
@@ -126,6 +164,18 @@ export function sanitizeProducts(
       if (services[key] !== '' && !['是', '否', '按平台规则'].includes(services[key]))
         throw new Error(`服务与承诺设置不正确：${serviceLabels[key]}`);
       p.services[key] = services[key];
+    }
+    // 抖店到店安装：模板 ID 与模板名只能二选一，缺省表示「没开到店安装」。
+    if ((raw.services as { storeInstallation?: unknown } | null | undefined)?.storeInstallation != null) {
+      const storeInstallation = (raw.services as { storeInstallation: unknown }).storeInstallation;
+      if (!isPlainObject(storeInstallation)) throw new Error('抖店到店安装模板不正确');
+      const id = typeof storeInstallation.templateId === 'string' ? storeInstallation.templateId.trim() : '';
+      const name =
+        typeof storeInstallation.templateName === 'string' ? storeInstallation.templateName.trim() : '';
+      if ((id && id.length > 200) || (name && name.length > 200))
+        throw new Error('抖店到店安装模板 ID 或名称须为不超过 200 字的字符串');
+      if (Boolean(id) === Boolean(name)) throw new Error('抖店到店安装模板 ID 或名称只能填写一个');
+      p.services.storeInstallation = id ? { templateId: id } : { templateName: name };
     }
     for (const key of ['main', 'detail'] as const) {
       if (

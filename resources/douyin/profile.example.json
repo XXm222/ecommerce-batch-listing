@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "identity": {
+    "origin": "https://fxg.jinritemai.com",
+    "loggedInText": [
+      "退出",
+      "切换店铺",
+      "店铺管理",
+      "商家后台"
+    ],
+    "loginPageText": [
+      "手机登录",
+      "邮箱登录",
+      "扫码登录"
+    ],
+    "requireShopName": false
+  },
+  "endpoints": {
+    "home": "https://fxg.jinritemai.com/ffa/mshop/home",
+    "schema": "/product/tproduct/getSchema?category_id={leaf}",
+    "categories": "/product/tproduct/getGoodsCategoryN?cid={cid}",
+    "templates": "/industry/industry_service/batch_get_available_template",
+    "create": "/product/tproduct/addWithSchema",
+    "update": "/product/tproduct/editWithSchema",
+    "detail": "/product/tproduct/previewDetail?product_id={id}",
+    "upload": "/product/img/batchupload?_bid=ffa_goods",
+    "draftList": "/product/tproduct/list?page={page}&pageSize={size}&is_drafting=1&draft_time_sort=desc&order_field=draft_time&not_for_sale_search_type=1&tab=draft&appid=1&_bid=ffa_goods",
+    "deleteDraft": "/product/tproduct/deleteDraft"
+  },
+  "meta": {
+    "tokenCookie": "passport_csrf_token",
+    "csrfCookie": "csrf_session_id",
+    "bid": "ffa_goods",
+    "appid": 1,
+    "lidMode": "numeric12",
+    "requestHeaders": {
+      "Accept": "application/json, text/plain, */*",
+      "Content-Type": "application/json;charset=utf-8",
+      "X-TT-From-Appid": "ffa-goods",
+      "X-TT-From-End": "PC",
+      "X-TT-From-Page": "https://fxg.jinritemai.com/ffa/g/create",
+      "X-TT-From-Version": "1.0.2.46"
+    },
+    "signature": {
+      "enabled": true,
+      "required": true,
+      "chunkKey": "@ecom-mcenter/ffa-goods:1.0.2.46ivs6b2ikorigin",
+      "moduleHint": "93250"
+    }
+  },
+  "upload": {
+    "fieldName": "image[{i}]",
+    "extra": {
+      "request_source": "pc"
+    },
+    "pngExt": [
+      ".png"
+    ],
+    "jpgExt": [
+      ".jpg",
+      ".jpeg"
+    ]
+  },
+  "category": {
+    "separator": ">",
+    "pinnedLeafId": "",
+    "exactName": true
+  },
+  "title": {
+    "min": 15,
+    "max": 60,
+    "shortMax": 30,
+    "prefix": "",
+    "suffix": ""
+  },
+  "images": {
+    "minMain": 3,
+    "maxMain": 5,
+    "descriptionWrap": "<p><img src=\"{url}\" style=\"max-width:100%;\"/></p>"
+  },
+  "attributes": {
+    "match": "exact",
+    "textValueId": "0",
+    "ignoreLabels": []
+  },
+  "sku": {
+    "maxDims": 1,
+    "maxCount": 1000,
+    "fallbackSpecName": "默认",
+    "priceSource": "group",
+    "priceDecimals": 2,
+    "defaultStock": 0,
+    "zeroStockAllowed": true,
+    "serviceAttributeType": 4
+  },
+  "services": {
+    "privilegeCode": "store_installation",
+    "defaultTemplate": "first",
+    "templateId": "7637900460272713999",
+    "skuPropFallback": "first",
+    "skuProps": {}
+  },
+  "save": {
+    "mode": "site",
+    "checkStatus": 1,
+    "appid": 1,
+    "operationList": [
+      "select_normal",
+      "normal"
+    ],
+    "newStepMode": "true",
+    "notFirstRender": "1",
+    "sessionData": "{\"stock_incr_mode\":false,\"only_update_stock\":null}"
+  },
+  "readback": {
+    "compareChars": 12,
+    "draftStatus": [
+      0
+    ]
+  },
+  "site": {
+    "createPath": "/ffa/g/create",
+    "maxSteps": 3,
+    "extraNodes": [],
+    "nodes": {
+      "title": "title",
+      "pic": "pic",
+      "props": "category_properties",
+      "measure": "category_properties_measure_form",
+      "spec": "spec_detail",
+      "sku": "sku_detail",
+      "freight": "freight_id"
+    },
+    "dom": {
+      "titleInput": "input[placeholder*=\"字符\"]",
+      "imageInput": "input[type=file][accept*=\"image\"]",
+      "categoryChip": "[class*=categorySelector]",
+      "nextButtonText": "下一步",
+      "mainFormMarker": "button",
+      "priceTabText": "价格库存",
+      "skuToggleText": "切换手动填写",
+      "stockPlaceholder": "请输入库存",
+      "checkButtonText": "填写检查",
+      "saveButtonText": "保存草稿"
+    },
+    "timeouts": {
+      "navigate": 30000,
+      "category": 90000,
+      "step": 40000,
+      "save": 120000
+    }
+  }
+}

@@ -11,6 +11,7 @@ import {
 } from './execution';
 import { isTaobaoProduct, problems, requiresFreightTemplate } from '../src/domain';
 import { normalizePlatform, platformMeta, requireEnabledPlatform } from '../src/platforms';
+import type { PlatformId } from '../src/platforms';
 import type { Product, Shop, Task, StepTiming, TaskStep } from '../src/types';
 
 export function prepareTasks(
@@ -18,8 +19,13 @@ export function prepareTasks(
   input: { shopId: string; productIds: string[] },
 ): string[] {
   const shop = store.all<Shop>('shops').find((s) => s.id === input?.shopId);
-  if (!shop?.credentialsSaved) throw new Error('请先保存店铺账号密码');
+  if (!shop) throw new Error('店铺不存在，请先保存店铺资料');
   const platform = normalizePlatform(shop.platform);
+  // 抖店只认 getSchema.context.shop_id 绑定；没有绑定就不允许建任务，避免把资料写进错店。
+  if (platform === 'douyin' && !String(shop.douyinShopId || '').trim())
+    throw new Error('请先在店铺管理完成抖店登录核对，读取并绑定店铺编号后再执行');
+  const smsLogin = platform === 'douyin' && shop.loginMode === 'sms';
+  if (!smsLogin && !shop.credentialsSaved) throw new Error('请先保存店铺账号密码');
   const meta = requireEnabledPlatform(platform);
   if (!meta.draftPublishing) throw new Error(meta.draftPendingMessage);
   if (
@@ -31,16 +37,34 @@ export function prepareTasks(
     throw new Error('请选择有效商品');
   const products = store.all<Product>('products');
   const selected = input.productIds.map((id) => products.find((p) => p.id === id));
-  if (selected.some((p) => !p || problems(p).length))
+  if (selected.some((p) => !p || problems(p, platform).length))
     throw new Error('商品资料已变化，请先补充完整');
+  // 资料模板必须与目标店铺平台一致：淘宝模板的资料不能投到拼多多店铺，反过来也一样。
+  // 只有模板名明确写了别的平台才拦；没写平台的资料按目标店铺平台处理。
   for (const product of selected) {
-    // 资料模板必须与目标店铺平台一致：淘宝模板的资料不能投到拼多多店铺，反之亦然。
-    // 以前这条是靠「淘宝未开放」顺带挡住的，两个平台都开放后必须显式校验。
-    const productPlatform = isTaobaoProduct(product!) ? 'taobao' : 'pdd';
-    requireEnabledPlatform(productPlatform);
-    if (productPlatform !== platform)
+    const template = String((product as Product & { templateFormat?: string }).templateFormat || '');
+    const declared: PlatformId | undefined = isTaobaoProduct(product!)
+      ? 'taobao'
+      : /淘宝|天猫/.test(template)
+        ? 'taobao'
+        : /抖音|抖店/.test(template)
+          ? 'douyin'
+          : undefined;
+    if (!declared) continue;
+    requireEnabledPlatform(declared);
+    if (declared !== platform)
       throw new Error(
-        `商品资料是${productPlatform === 'taobao' ? '淘宝' : '拼多多'}模板，不能投到${meta.label}店铺`,
+        `商品资料是${platformMeta(declared).label}模板，不能投到${platformMeta(platform).label}店铺`,
+      );
+  }
+  // 商品绑定了店铺就只允许发到那一家：否则 A 店的参数会被提交进 B 店的草稿箱。
+  for (const product of selected) {
+    if (!product?.shopId) continue;
+    const bound = store.all<Shop>('shops').find((item) => item.id === product.shopId);
+    if (!bound) throw new Error(`商品「${product.code}」绑定的店铺已删除，请重新指定店铺后再执行`);
+    if (bound.id !== shop.id)
+      throw new Error(
+        `商品「${product.code}」绑定的是「${bound.name}」，不能提交到「${shop.name}」`,
       );
   }
   assertNoActiveTask(
@@ -57,6 +81,12 @@ export function prepareTasks(
     if (!template) return product;
     return { ...product, install: { ...product.install, template } };
   };
+  const executionMode =
+    platform === 'pdd'
+      ? ('pdd_api' as const)
+      : platform === 'douyin'
+        ? ('douyin_api' as const)
+        : undefined;
   const tasks: Task[] = selected.map((p) => ({
     id: crypto.randomUUID(),
     shopId: shop.id,
@@ -67,6 +97,7 @@ export function prepareTasks(
       account: shop.account,
       updatedAt: shop.updatedAt,
       platform,
+      ...(shop.douyinShopId ? { douyinShopId: shop.douyinShopId } : {}),
     },
     revision: 0,
     code: p!.code,
@@ -74,7 +105,7 @@ export function prepareTasks(
     status: 'prepared',
     time: new Date().toISOString(),
     productSnapshot: structuredClone(withDefaults(p!)),
-    ...(platform === 'pdd' ? { executionMode: 'pdd_api' as const } : {}),
+    ...(executionMode ? { executionMode } : {}),
     backendChecks: initialChecks(),
   }));
   store.saveTasks(tasks);
@@ -141,12 +172,20 @@ export class TaskRunner {
       throw new Error('任务选择不正确');
     const tasks = ids.map((id) => this.task(id));
     const savedShops = this.store.all<Shop>('shops');
-    for (const t of tasks)
-      requireEnabledPlatform(
+    for (const t of tasks) {
+      const platform = normalizePlatform(
         t.platform ??
           t.shopSnapshot?.platform ??
           savedShops.find((s) => s.id === t.shopId)?.platform,
       );
+      const meta = requireEnabledPlatform(platform);
+      if (!meta.draftPublishing) throw new Error(meta.draftPendingMessage);
+      if (platform === 'douyin') {
+        const shop = savedShops.find((s) => s.id === t.shopId);
+        if (!shop?.douyinShopId)
+          throw new Error('店铺还没有绑定抖店店铺编号，请先完成登录核对并读取店铺编号');
+      }
+    }
     if (tasks.some((t) => t.status === 'succeeded' || t.status === 'running'))
       throw new Error('所选任务已完成或正在执行');
     if (
@@ -211,6 +250,7 @@ export class TaskRunner {
           account: shop.account,
           updatedAt: shop.updatedAt,
           platform,
+          ...(shop.douyinShopId ? { douyinShopId: shop.douyinShopId } : {}),
         },
         error: undefined,
       },
@@ -225,7 +265,7 @@ export class TaskRunner {
       .all<Task['productSnapshot']>('products')
       .find((p) => p.id === t.productSnapshot.id);
     if (!product) throw new Error('原商品资料已不存在');
-    const issues = problems(product);
+    const issues = problems(product, t.platform);
     if (issues.length) throw new Error(issues.join('；'));
     assertNoActiveTask(this.store.all<Task>('tasks'), t.shopId, [product.code], t.id);
     this.patch(
@@ -310,6 +350,23 @@ export class TaskRunner {
         '保存的店铺账号已改变，请先核对任务店铺',
         'confirm_shop',
       );
+    if (
+      t.shopSnapshot?.douyinShopId &&
+      t.shopSnapshot.douyinShopId !== String(shop.douyinShopId || '')
+    )
+      throw new ExecutionError(
+        'shop_changed',
+        `任务绑定的抖店店铺编号是 ${t.shopSnapshot.douyinShopId}，当前店铺是 ${shop.douyinShopId || '（未绑定）'}；请核对任务店铺`,
+        'confirm_shop',
+      );
+    // 旧抖店任务没有记录店铺编号时，不能把当前店自动认领给它：
+    // 必须由运营显式“确认店铺”，否则历史任务可能写到另一家店。
+    if (platform === 'douyin' && !t.shopSnapshot?.douyinShopId)
+      throw new ExecutionError(
+        'shop_changed',
+        '这个抖店任务没有记录目标店铺编号，无法证明它属于当前店；请点“确认店铺”明确绑定，或重新建立任务',
+        'confirm_shop',
+      );
     if (!t.shopSnapshot) {
       if (shop.name !== t.shopName)
         throw new ExecutionError(
@@ -325,6 +382,7 @@ export class TaskRunner {
             account: shop.account,
             updatedAt: shop.updatedAt,
             platform,
+            ...(shop.douyinShopId ? { douyinShopId: shop.douyinShopId } : {}),
           },
         },
         '旧任务已补录店铺身份，执行时仍核对后台实际身份',
@@ -332,7 +390,7 @@ export class TaskRunner {
     }
     if (!t.platform) this.patch(t, { platform });
     if (t.saveAttemptedAt) return shop;
-    const issues = problems(t.productSnapshot);
+    const issues = problems(t.productSnapshot, platform);
     // 天猫发品表单没有独立的「运费模板」字段，填了也不写进后台。
     // 这个必填校验必须按平台分支，否则淘宝任务在任何页面动作之前就被拦下。
     if (requiresFreightTemplate(platform) && !t.productSnapshot.freight)
@@ -379,17 +437,50 @@ export class TaskRunner {
         },
         '开始执行原任务',
       );
+      let timedOut = false;
       const context: ExecutionContext = {
-        patch: (v, m) => this.patch(t, v, m),
-        step: (name, work, step) => this.timed(t, name, work, step),
+        patch: (v, m) => {
+          // 超时后旧适配器可能晚到 resolve 并继续 patch；不能让它覆盖终态。
+          if (timedOut) return;
+          this.patch(t, v, m);
+        },
+        step: (name, work, step) => {
+          if (timedOut)
+            throw new ExecutionError('paused', '执行已超时中止，旧操作结果已丢弃', 'inspect_form');
+          return this.timed(t, name, work, step);
+        },
         guard: () => {
+          if (timedOut)
+            throw new ExecutionError('paused', '执行已超时中止，旧操作结果已丢弃', 'inspect_form');
           if (this.stopping)
             throw new ExecutionError('paused', '执行已暂停，可继续原任务', 'inspect_form');
         },
       };
+      let watchdog: ReturnType<typeof setTimeout> | undefined;
       try {
         const shop = this.preflight(t);
-        await this.adapterFor(shop).execute(t, shop, context, connected, restart);
+        // 看门狗：适配器里任何一个没有超时的 await 都可能把任务挂成“永远进行中”，
+        // 用户看到的只是转圈。超过 10 分钟强制收尾，并明确告诉人去哪看。
+        await Promise.race([
+          this.adapterFor(shop).execute(t, shop, context, connected, restart),
+          new Promise((_, reject) => {
+            watchdog = setTimeout(() => {
+              timedOut = true;
+              // 超时的旧执行可能还占着原标签页；下一件任务必须重新连接，不能复用。
+              connected = false;
+              reject(
+                new ExecutionError(
+                  'platform_changed',
+                  '执行超过 10 分钟没有任何返回，已中止：多半是浏览器里有弹窗/遮罩挡住了下一步。请回到浏览器看停在哪个页面，处理后再点「继续原任务」。',
+                  'inspect_form',
+                  false,
+                ),
+              );
+            }, 600000);
+            // 不要让一个未触发的看门狗把 Node/测试进程挂住 10 分钟。
+            watchdog.unref?.();
+          }),
+        ]);
         connected = true;
       } catch (error) {
         const failure = classifyError(error, t);
@@ -417,6 +508,7 @@ export class TaskRunner {
           break;
         }
       } finally {
+        if (watchdog) clearTimeout(watchdog);
         this.patch(t, {
           completedAt: new Date().toISOString(),
           runElapsedMs: Math.round(performance.now() - start),

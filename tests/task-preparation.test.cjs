@@ -358,9 +358,16 @@ test('单条与批量清理可持久化、恢复，完整保留商品店铺和�
     const { revision: oldRevision, ...expected } = original;
     assert.deepEqual(contents, expected, '清理只改变显示状态，结果与证据全部保留');
   }
-  const reopened = await Store.open(f.directory);
+  // 模拟"另一个实例读回"：真实文件被单写入者锁占着，只能读一份快照目录。
+  const snapshot = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-snapshot-'));
+  for (const name of fs.readdirSync(f.directory)) {
+    if (name === 'workspace.lock') continue;
+    fs.cpSync(path.join(f.directory, name), path.join(snapshot, name), { recursive: true });
+  }
+  const reopened = await Store.open(snapshot);
   assert.ok(reopened.all('tasks').every((task) => task.clearedAt));
   reopened.close();
+  fs.rmSync(snapshot, { recursive: true, force: true });
   assert.throws(() => runner.start([history[1].id]), /已清理/);
   runner.clearRecords(
     history.map((task) => task.id),

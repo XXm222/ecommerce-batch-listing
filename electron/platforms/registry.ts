@@ -1,9 +1,10 @@
 import { PddAdapter } from './pdd-adapter';
 import { TaobaoAdapter } from './taobao-adapter';
+import { DouyinAdapter } from './douyin-adapter';
 import { requireEnabledPlatform, platformMeta, type PlatformId } from '../../src/platforms';
 import type { PlatformAdapter } from '../execution';
 import type { PageFacts, PageRecovery, RecoveryResult } from '../agent-service';
-import type { Shop, ShopLoginEvent, Task } from '../../src/types';
+import type { DouyinBrandProbeResult, Shop, ShopLoginEvent, Task } from '../../src/types';
 
 /** 核对成功后带回的店铺后台身份；拼多多提供编号，淘宝暂不提供。 */
 export type VerifiedIdentity = {
@@ -34,6 +35,13 @@ export type PlatformRuntime = {
     shop: Shop,
     editUrls?: string | string[],
   ): Promise<{ label: string; value: string }[]>;
+  categories?(
+    kind: 'roots' | 'children' | 'detail',
+    id: number | undefined,
+    shop: Shop,
+  ): Promise<unknown>;
+  /** 只读当前已绑定的抖店标签；不建连接、不导航、不改页面。 */
+  probeVisibleBrand?(shop: Shop): Promise<DouyinBrandProbeResult>;
 };
 
 export class PlatformRegistry {
@@ -41,6 +49,7 @@ export class PlatformRegistry {
   constructor(userDataDirectory: string, decrypt: (shop: Shop) => Promise<string>) {
     const pdd = new PddAdapter(userDataDirectory, decrypt);
     const taobao = new TaobaoAdapter(userDataDirectory, decrypt);
+    const douyin = new DouyinAdapter(userDataDirectory, decrypt);
     this.runtimes = {
       pdd: {
         id: 'pdd',
@@ -61,6 +70,18 @@ export class PlatformRegistry {
         },
         inspectDiagnosis: (task, shop) => taobao.inspectDiagnosis(task, shop),
         recoverPage: (task, shop, action) => taobao.recoverPage(task, shop, action),
+      },
+      douyin: {
+        id: 'douyin',
+        portal: platformMeta('douyin').portal,
+        adapter: douyin,
+        verifyLogin: async (shop, mode, onEvent) => {
+          const identity = await douyin.verifyLogin(shop, mode, onEvent);
+          return identity || undefined;
+        },
+        inspectDiagnosis: (task, shop) => douyin.inspectDiagnosis(task, shop),
+        recoverPage: (task, shop, action) => douyin.recoverPage(task, shop, action),
+        probeVisibleBrand: (shop) => douyin.probeVisibleBrand(shop),
       },
     };
   }

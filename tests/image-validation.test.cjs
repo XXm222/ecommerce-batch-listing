@@ -283,7 +283,7 @@ test('both local entry paths enforce byte validity, 20MB reading cap and known m
   assert.equal(cap.strict, false);
   assert.equal(imageUploadSizeLimit('图片大小须小于 500KB').strict, true);
 });
-test('execution rereads actual images and detects altered byte metadata, content and symlinks', async () => {
+test('execution rereads actual images and detects altered byte metadata, content and symlinks', async (t) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'goods-image-validation-'));
   try {
     const image = await saveImage(path.resolve('resources/assets/foot-bath-main.png'), dir);
@@ -300,7 +300,17 @@ test('execution rereads actual images and detects altered byte metadata, content
     await fs.writeFile(path.join(dir, image.id), Buffer.from('not an image'));
     await assert.rejects(validateLocalImageFiles(p, dir), /PNG|JPEG/);
     await fs.unlink(path.join(dir, image.id));
-    await fs.symlink(path.resolve('resources/assets/foot-bath-main.png'), path.join(dir, image.id));
+    try {
+      await fs.symlink(
+        path.resolve('resources/assets/foot-bath-main.png'),
+        path.join(dir, image.id),
+      );
+    } catch (error) {
+      // Windows 未开「开发者模式」时普通用户建不了软链接（EPERM），这条断言只能跳过。
+      if (error.code !== 'EPERM') throw error;
+      t.diagnostic('系统禁止创建软链接，跳过符号链接检测断言');
+      return;
+    }
     await assert.rejects(inspectImageFile(path.join(dir, image.id)), /符号链接/);
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
