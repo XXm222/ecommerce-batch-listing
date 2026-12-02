@@ -93,7 +93,9 @@ export function SkuEditor({
               只有一种区分方式时，规格二名称和选项都留空；无可选款式时，两组均留空。库存可填
               0，拼单价不能高于单买价。
             </p>
-            <p>规格图按目标店铺类目要求核对，可在表格内直接添加。规格编码可留空。</p>
+            <p>
+              规格图按目标店铺类目要求核对，可在表格内直接添加。规格编码可留空：抖店与拼多多留空时用上面「商品编码」补上（后台的商家编码列就填它），天猫不补，货号要单独填。
+            </p>
           </div>
         </details>
       </div>
@@ -240,7 +242,7 @@ export function SkuEditor({
                     aria-label={`组合 ${index + 1} 规格编码`}
                     value={sku.code || ''}
                     maxLength={250}
-                    placeholder="选填"
+                    placeholder={taobao || !product.code ? '选填' : `留空用 ${product.code}`}
                     onChange={(e) => change(index, { code: e.target.value })}
                   />
                 </td>
