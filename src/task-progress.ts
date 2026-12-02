@@ -73,3 +73,53 @@ export function stepProgress(task: Task, step: TaskStep) {
     .at(-1);
   return timing || null;
 }
+
+/** 阶段名 → 人话。没登记的名字直接用原文，绝不编造没执行过的步骤。 */
+const STEP_LABEL: Record<string, string> = {
+  connect: '连接浏览器',
+  login: '登录并核对店铺',
+  resources: '读取类目与店铺能力',
+  form: '拉取商品填写规则',
+  basic: '组装商品资料',
+  skus: '组装规格、价格与库存',
+  services: '解析服务与到店安装',
+  images: '上传商品图片',
+  pre_save: '保存前校验',
+  save: '保存后台草稿',
+  saved_fields: '核对已保存资料',
+  draft_list: '确认草稿箱结果',
+};
+
+export type TimelineState = 'running' | 'done' | 'failed' | 'interrupted';
+export type TimelineItem = {
+  /** 阶段名（接口模式是 resources/form/… ，页面模式同 TaskStep）。 */
+  key: string;
+  label: string;
+  state: TimelineState;
+  attempt: number;
+  startedAt: string;
+  durationMs?: number;
+};
+
+/**
+ * 按真实执行顺序回放：只列确实跑过的阶段，重试的话同一阶段用最后一次的结果覆盖。
+ * 这样进度就不会跳着亮——没跑过的步骤根本不会出现。
+ */
+export function executionTimeline(task: Task): TimelineItem[] {
+  const order: string[] = [];
+  const byKey = new Map<string, TimelineItem>();
+  for (const timing of task.timings || []) {
+    const key = String(timing.step || timing.name || '').trim();
+    if (!key) continue;
+    if (!byKey.has(key)) order.push(key);
+    byKey.set(key, {
+      key,
+      label: STEP_LABEL[key] || key,
+      state: timing.status,
+      attempt: timing.attempt || 1,
+      startedAt: timing.startedAt,
+      durationMs: timing.durationMs,
+    });
+  }
+  return order.map((key) => byKey.get(key)!);
+}

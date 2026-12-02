@@ -6,8 +6,7 @@ import { AgentDiagnosis } from './AgentDiagnosis';
 import {
   batchProgress,
   continuationIds,
-  executionSteps,
-  stepProgress,
+  executionTimeline,
   taskIsActive,
   taskStatusLabel,
 } from './task-progress';
@@ -36,6 +35,14 @@ export function TaskProgress({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const task = batch.tasks.find((item) => item.id === selectedId) || batch.current;
   const [now, setNow] = useState(Date.now());
+  const timeline = task ? executionTimeline(task) : [];
+  const executedMs = timeline.reduce(
+    (sum, item) =>
+      sum +
+      (item.durationMs ??
+        (item.state === 'running' ? Math.max(0, now - Date.parse(item.startedAt)) : 0)),
+    0,
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirm, setConfirm] = useState<{ id: string; action: Change } | null>(null);
@@ -250,44 +257,58 @@ export function TaskProgress({
                   </div>
                 ) : null}
                 <ol className="execution-steps" aria-label="商品执行步骤">
-                  {executionSteps.map(({ step, label }) => {
-                    const timing = stepProgress(task, step);
-                    const state = timing?.status || 'pending';
-                    const duration =
-                      timing?.durationMs ??
-                      (timing?.status === 'running'
-                        ? Math.max(0, now - Date.parse(timing.startedAt))
-                        : undefined);
-                    return (
-                      <li key={step} className={`execution-step ${state}`}>
-                        <span className="execution-step-icon">
-                          {state === 'done' ? (
-                            <CheckCircle2 size={16} />
-                          ) : state === 'running' ? (
-                            <LoaderCircle size={16} className="spin" />
-                          ) : state === 'failed' || state === 'interrupted' ? (
-                            <AlertCircle size={16} />
-                          ) : (
-                            <Circle size={13} />
-                          )}
-                        </span>
-                        <span>{label}</span>
-                        <small>
-                          {state === 'pending'
-                            ? '待执行'
-                            : state === 'running'
+                  {timeline.length ? (
+                    timeline.map((item) => {
+                      const duration =
+                        item.durationMs ??
+                        (item.state === 'running'
+                          ? Math.max(0, now - Date.parse(item.startedAt))
+                          : undefined);
+                      return (
+                        <li key={item.key} className={`execution-step ${item.state}`}>
+                          <span className="execution-step-icon">
+                            {item.state === 'done' ? (
+                              <CheckCircle2 size={16} />
+                            ) : item.state === 'running' ? (
+                              <LoaderCircle size={16} className="spin" />
+                            ) : item.state === 'failed' || item.state === 'interrupted' ? (
+                              <AlertCircle size={16} />
+                            ) : (
+                              <Circle size={13} />
+                            )}
+                          </span>
+                          <span>
+                            {item.label}
+                            {item.attempt > 1 ? <em className="retry-tag">第 {item.attempt} 次</em> : null}
+                          </span>
+                          <small>
+                            {item.state === 'running'
                               ? '进行中'
-                              : state === 'done'
+                              : item.state === 'done'
                                 ? '已完成'
-                                : state === 'failed'
+                                : item.state === 'failed'
                                   ? '未完成'
                                   : '已暂停'}
-                          {duration !== undefined ? ` · ${(duration / 1000).toFixed(1)} 秒` : ''}
-                        </small>
-                      </li>
-                    );
-                  })}
+                            {duration !== undefined ? ` · ${(duration / 1000).toFixed(1)} 秒` : ''}
+                          </small>
+                        </li>
+                      );
+                    })
+                  ) : (
+                    <li className="execution-step pending">
+                      <span className="execution-step-icon">
+                        <Circle size={13} />
+                      </span>
+                      <span>{task.status === 'running' ? '正在启动浏览器' : '还没有开始执行'}</span>
+                      <small>{task.status === 'running' ? '进行中' : '待执行'}</small>
+                    </li>
+                  )}
                 </ol>
+                <p className="execution-summary">
+                  {task.phase ? `当前：${task.phase}` : taskStatusLabel(task)}
+                  {timeline.length ? ` · 已执行 ${timeline.length} 步` : ''}
+                  {executedMs ? ` · 累计 ${(executedMs / 1000).toFixed(1)} 秒` : ''}
+                </p>
               </>
             ) : (
               <p>本次执行记录已清理，可到执行记录恢复。</p>

@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const {
   batchProgress,
   continuationIds,
+  executionTimeline,
   stepProgress,
   taskIsHistory,
 } = require('../dist-electron/src/task-progress');
@@ -84,4 +85,39 @@ test('history excludes queued, executing and automatically recovering tasks but 
   );
   for (const status of ['succeeded', 'failed', 'awaiting_user', 'uncertain'])
     assert.equal(taskIsHistory(task('ended', status)), true);
+});
+
+test('timeline replays only the stages that actually ran, in order', () => {
+  const t = task('one', 'succeeded', {
+    timings: [
+      { name: 'resources', status: 'done', startedAt: '2026-12-01T10:00:00.000Z', durationMs: 900 },
+      { name: 'form', status: 'done', startedAt: '2026-12-01T10:00:01.000Z', durationMs: 700 },
+      { name: 'save', status: 'done', startedAt: '2026-12-01T10:00:02.000Z', durationMs: 28000 },
+    ],
+  });
+  const items = executionTimeline(t);
+  assert.deepEqual(items.map((i) => i.key), ['resources', 'form', 'save']);
+  assert.deepEqual(items.map((i) => i.label), [
+    '读取类目与店铺能力',
+    '拉取商品填写规则',
+    '保存后台草稿',
+  ]);
+  assert.equal(items[2].durationMs, 28000);
+});
+
+test('timeline keeps one row per stage and reflects the latest attempt', () => {
+  const t = task('two', 'failed', {
+    timings: [
+      { name: 'save', step: 'save', status: 'failed', attempt: 1, startedAt: '2026-12-01T10:00:00.000Z' },
+      { name: 'save', step: 'save', status: 'done', attempt: 2, startedAt: '2026-12-01T10:00:30.000Z', durationMs: 1200 },
+    ],
+  });
+  const items = executionTimeline(t);
+  assert.equal(items.length, 1);
+  assert.equal(items[0].state, 'done');
+  assert.equal(items[0].attempt, 2);
+});
+
+test('timeline is empty before the first stage starts', () => {
+  assert.deepEqual(executionTimeline(task('three', 'prepared')), []);
 });
