@@ -21,6 +21,8 @@ test('抖店模板把 SKU 那一列写成「商家编码（规格编码）」也
   for (const sku of product.skus) {
     // 新的表头别名生效：能读到这一列（示例里是空的），不会因为"表头缺失"整份报错
     assert.equal(typeof sku.code, 'string');
+    // 留空时按抖店口径兜底成商品编码，导入后前后端看到的是同一个号码
+    assert.equal(sku.code, product.code);
     assert.ok(sku.spec, '规格串不能为空');
   }
 });

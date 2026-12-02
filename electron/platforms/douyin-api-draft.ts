@@ -1827,11 +1827,9 @@ export class DouyinApiDraft {
       skus.map((s, i) => {
         // spec_model_code 是「规格编码」，不是规格值；规格值可以很长（如轮胎全称），
         // 直接塞进编码会被后台以「规格型号限 30 字/不能含反斜杠」拒绝。
-        // 单规格商品的「规格编码」留空时，用商品编码兜底（与导出的 Excel 同口径），
-        // 否则后台「商家编码」列会空着，到店安装服务也没法按 SKU 编码对行。
-        const specCode =
-          String(s.code || '').trim() ||
-          (skus.length === 1 ? String(p.code || '').trim() : '');
+        // 抖店后台这一列叫「商家编码」，口径就是商品自己的编码：Excel 的「规格清单」
+        // 留空时直接用「商品资料·商品编码」，跟抖音后台的解释保持一致。
+        const specCode = String(s.code || '').trim() || String(p.code || '').trim();
         if (specCode.length > 30 || /[\\\t\r\n]/.test(specCode))
           throw new ExecutionError(
             'invalid_product',

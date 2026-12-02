@@ -253,7 +253,8 @@ export async function exportProductWorkbook(p: Product, template: string, assets
     const cells = taobao
       ? [...values, s.group, s.stock, '']
       : [
-          s.code || (p.skus.length === 1 ? p.skuCode : ''),
+          // 「商品编码（商家编码）」：SKU 没单独填编码时导出商品编码，跟抖店后台口径一致。
+          s.code || p.code || (p.skus.length === 1 ? p.skuCode : ''),
           ...values,
           s.group,
           s.single,
