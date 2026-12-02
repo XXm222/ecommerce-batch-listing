@@ -1,4 +1,4 @@
-﻿import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -173,7 +173,7 @@ export function ShopCollection({
       <div className="page-heading collection-heading">
         <div>
           <h1>店铺商品采集</h1>
-          <p>勾选在售商品导出成 Excel（拼多多、淘宝可同时存入资料库，抖店只出 Excel）。</p>
+          <p>勾选在售商品导出成 Excel（拼多多、淘宝可同时存入资料库，抖店出 Excel 并下载商品图）。</p>
         </div>
         <span className="collection-format">
           <FileSpreadsheet size={17} aria-hidden="true" />

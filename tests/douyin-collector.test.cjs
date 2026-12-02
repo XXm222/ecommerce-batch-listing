@@ -98,3 +98,16 @@ test('列表接口按上架时间倒序翻页，pageSize 用驼峰', async () =>
     global.fetch = original;
   }
 });
+
+test('图片后缀按 Content-Type 与 URL 兜底判断，协议相对地址补 https', () => {
+  const { imageExtension, imageUrlOf } = require('../dist-electron/electron/douyin-collector.js');
+  assert.equal(imageExtension('https://a/x.png'), 'png');
+  assert.equal(imageExtension('https://a/x', 'image/webp; charset=utf-8'), 'webp');
+  assert.equal(imageExtension('https://a/x.jpeg?v=2'), 'jpg');
+  assert.equal(imageExtension('https://a/x', 'image/jpeg'), 'jpg');
+  assert.equal(imageExtension('https://a/x.bin', 'application/octet-stream'), 'jpg');
+  assert.equal(imageUrlOf('//p3-aio.ecombdimg.com/obj/a.jpg'), 'https://p3-aio.ecombdimg.com/obj/a.jpg');
+  assert.equal(imageUrlOf('https://p3-aio.ecombdimg.com/obj/a.jpg'), 'https://p3-aio.ecombdimg.com/obj/a.jpg');
+  assert.equal(imageUrlOf('data:image/png;base64,AAAA'), '');
+  assert.equal(imageUrlOf(null), '');
+});

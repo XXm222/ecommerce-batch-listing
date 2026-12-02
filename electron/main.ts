@@ -743,14 +743,14 @@ else {
           guardAgent();
           if (runner.isActive) throw Error('请等待当前商品任务结束，再采集店铺');
           const shop = store.all<Shop>('shops').find((s) => s.id === id);
-          if (!shop?.credentialsSaved) throw Error('请先到店铺管理保存账号密码');
+          const platform = normalizePlatform(shop?.platform);
+          // 抖店采集只读已登录的浏览器，不需要保存密码；拼多多/淘宝要驱动登录，仍然强制。
+          if (!shop) throw Error('没有找到这家店铺');
+          if (!shop.credentialsSaved && platform !== 'douyin')
+            throw Error('请先到店铺管理保存账号密码');
           requireEnabledPlatform(shop.platform);
           activeCollector =
-            normalizePlatform(shop.platform) === 'taobao'
-              ? taobaoCollector
-              : normalizePlatform(shop.platform) === 'douyin'
-                ? douyinCollector
-                : collector;
+            platform === 'taobao' ? taobaoCollector : platform === 'douyin' ? douyinCollector : collector;
           return activeCollector.list(shop);
         },
         true,

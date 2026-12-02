@@ -186,10 +186,35 @@ type Detail = Record<string, unknown> & {
   market_price?: number;
   single_sku_stock?: number;
   total_buy_num?: number;
+  img?: string;
+  pic?: { url?: string }[];
   category_detail?: Record<string, unknown>;
   spec_prices?: { stock_num?: number; price?: number; code?: string; spec_detail_ids?: string[] }[];
   spec_detail?: { specs?: { name?: string; values?: { id?: string | number; name?: string }[] }[] };
 };
+
+/** 每个商品最多下载几张图：主图 + 详情图，够看就行，别把磁盘塞满。 */
+const IMAGE_LIMIT = 12;
+const IMAGE_MAX_BYTES = 12 * 1024 * 1024;
+
+/** 从 URL / Content-Type 判断图片后缀，避免把 webp 存成 .jpg 打不开。 */
+export function imageExtension(url: string, contentType = '') {
+  const type = contentType.split(';')[0].trim().toLowerCase();
+  if (type === 'image/png') return 'png';
+  if (type === 'image/webp') return 'webp';
+  if (type === 'image/gif') return 'gif';
+  if (type === 'image/jpeg' || type === 'image/jpg') return 'jpg';
+  const match = /\.(png|jpe?g|webp|gif)(?:\?|#|$)/i.exec(url);
+  return match ? match[1].toLowerCase().replace('jpeg', 'jpg') : 'jpg';
+}
+
+/** 抖店图片地址有 // 开头的协议相对写法，补成 https 才能直接下载。 */
+export function imageUrlOf(value: unknown): string {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (!raw) return '';
+  if (raw.startsWith('//')) return `https:${raw}`;
+  return /^https?:\/\//i.test(raw) ? raw : '';
+}
 
 const cents = (value: unknown) => {
   const n = Number(value);
@@ -427,14 +452,54 @@ export class DouyinCollector {
       this.shop = undefined;
     }
   }
+  /** 下载一张商品图，失败就跳过（不因为一张图毁掉整次导出）。 */
+  private async downloadImage(url: string, dir: string, stem: string) {
+    try {
+      const res = await fetch(url, {
+        signal: this.controller?.signal,
+        headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+      });
+      if (!res.ok) return '';
+      const declared = Number(res.headers.get('content-length') || 0);
+      if (declared && declared > IMAGE_MAX_BYTES) return '';
+      const bytes = Buffer.from(await res.arrayBuffer());
+      if (!bytes.length || bytes.length > IMAGE_MAX_BYTES) return '';
+      await fs.mkdir(dir, { recursive: true });
+      const file = path.join(
+        dir,
+        `${stem}.${imageExtension(url, res.headers.get('content-type') || '')}`,
+      );
+      await fs.writeFile(file, bytes);
+      return file;
+    } catch {
+      return '';
+    }
+  }
   async export(ids: string[], destination: string) {
     const picked = this.catalogue.filter((good) => ids.includes(good.goodsId));
     if (!picked.length) throw Error('没有选中的商品');
     this.update({ status: 'exporting', message: '正在读取商品详情', exportIds: ids });
+    const stem = path.basename(destination, path.extname(destination));
+    const imageRoot = path.join(path.dirname(destination), `${stem}_图片`);
     try {
       await this.bridge.connect();
       const rows: Cell[][] = [
-        ['商品编号', '商品标题', '售价', '划线价', '总库存', '累计销量', '类目', '规格', '商品编码', '规格库存', '规格售价'],
+        [
+          '商品编号',
+          '商品标题',
+          '售价',
+          '划线价',
+          '总库存',
+          '累计销量',
+          '类目',
+          '规格',
+          '商品编码',
+          '规格库存',
+          '规格售价',
+          '主图文件',
+          '图片数',
+          '图片目录',
+        ],
       ];
       for (const [index, good] of picked.entries()) {
         this.update({ message: `正在读取 ${index + 1}/${picked.length}：${good.title.slice(0, 20)}` });
@@ -446,8 +511,18 @@ export class DouyinCollector {
           detail = null;
         }
         if (!detail) {
-          rows.push([good.goodsId, good.title, good.price, '', '', '', '', '', '', '', '']);
+          rows.push([good.goodsId, good.title, good.price, '', '', '', '', '', '', '', '', '', 0, '']);
           continue;
+        }
+        const productId = String(detail.product_id ?? good.goodsId);
+        const gallery = (detail.pic || []).map((p) => imageUrlOf(p?.url)).filter(Boolean);
+        const single = imageUrlOf(detail.img);
+        if (single && !gallery.includes(single)) gallery.unshift(single);
+        const folder = path.join(imageRoot, productId);
+        const saved: string[] = [];
+        for (const [i, url] of gallery.slice(0, IMAGE_LIMIT).entries()) {
+          const file = await this.downloadImage(url, folder, `${String(i + 1).padStart(2, '0')}`);
+          if (file) saved.push(path.basename(file));
         }
         const category = detail.category_detail || {};
         const categoryPath = ['first_cname', 'second_cname', 'third_cname', 'fourth_cname']
@@ -459,7 +534,7 @@ export class DouyinCollector {
           for (const value of group.values || []) specs.set(String(value.id ?? ''), String(value.name ?? ''));
         const prices = detail.spec_prices || [];
         const common = [
-          String(detail.product_id ?? good.goodsId),
+          productId,
           String(detail.name ?? good.title),
           cents(detail.discount_price),
           cents(detail.market_price),
@@ -467,7 +542,8 @@ export class DouyinCollector {
           Number(detail.total_buy_num ?? 0),
           categoryPath,
         ];
-        if (!prices.length) rows.push([...common, '', '', '', '']);
+        const imageCells: Cell[] = [saved[0] || '', saved.length, saved.length ? folder : ''];
+        if (!prices.length) rows.push([...common, '', '', '', '', ...imageCells]);
         else
           for (const price of prices)
             rows.push([
@@ -476,6 +552,7 @@ export class DouyinCollector {
               price.code || '',
               Number(price.stock_num ?? 0),
               cents(price.price),
+              ...imageCells,
             ]);
       }
       await fs.mkdir(path.dirname(destination), { recursive: true });
@@ -484,12 +561,17 @@ export class DouyinCollector {
           {
             name: '在售商品',
             rows,
-            widths: [22, 52, 12, 12, 10, 10, 40, 24, 18, 10, 12],
+            widths: [22, 52, 12, 12, 10, 10, 40, 24, 18, 10, 12, 20, 8, 40],
           },
         ],
         destination,
       );
-      this.update({ status: 'done', message: `已导出 ${picked.length} 件商品`, outputPath: destination });
+      const shots = rows.length - 1;
+      this.update({
+        status: 'done',
+        message: `已导出 ${picked.length} 件商品（${shots} 个 SKU），图片在 ${path.basename(imageRoot)}`,
+        outputPath: destination,
+      });
       return this.state;
     } finally {
       this.controller = undefined;
