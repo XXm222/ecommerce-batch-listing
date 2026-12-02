@@ -572,6 +572,11 @@ export function Recognition({
                       {key === 'brand' ? (
                         <p className="quiet-note">可留空，选店后确认品牌及资质。</p>
                       ) : null}
+                      {key === 'code' ? (
+                        <p className="quiet-note">
+                          必填，同一份资料里不能重复。抖店与拼多多会同时写进后台的「商家编码」；规格清单里留空的规格编码也用它补。
+                        </p>
+                      ) : null}
                       {key === 'category' ? (
                         <p className="quiet-note">
                           只需填写最后一级类目；填写完整路径时，也按最后一级匹配。
