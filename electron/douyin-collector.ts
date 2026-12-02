@@ -1,7 +1,11 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import JSZip from 'jszip';
-import type { CollectionState, Shop, ShopGoods } from '../src/types';
+import { imageSize } from 'image-size';
+import type { Asset, CollectionState, Product, Shop, ShopGoods } from '../src/types';
+import { newProduct } from '../src/domain';
+import { exportProductWorkbook } from './workbook-export';
 import { BrowserBridge } from './browser-bridge';
 
 const ORIGIN = 'https://fxg.jinritemai.com';
@@ -209,8 +213,7 @@ export function imageExtension(url: string, contentType = '') {
 }
 
 /** 抖店图片地址有 // 开头的协议相对写法，补成 https 才能直接下载。 */
-export function imageUrlOf(value: unknown): string {
-  const raw = typeof value === 'string' ? value.trim() : '';
+export function imageUrlOf(value: unknown): string {  const raw = typeof value === 'string' ? value.trim() : '';
   if (!raw) return '';
   if (raw.startsWith('//')) return `https:${raw}`;
   return /^https?:\/\//i.test(raw) ? raw : '';
@@ -220,6 +223,10 @@ const cents = (value: unknown) => {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? (n / 100).toFixed(2) : '';
 };
+
+/** 导出文件名里不能出现的字符换成短横线；空标题兜一个名字。 */
+const safeName = (name: string) =>
+  name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 60) || '未命名商品';
 
 export class DouyinCollector {
   state: CollectionState = {
@@ -240,6 +247,8 @@ export class DouyinCollector {
     return !!this.controller;
   }
   constructor(
+    private cacheDirectory: string,
+    private templatePath: string,
     private decrypt: (shop: Shop) => Promise<string>,
     private emit: (state: CollectionState) => void,
     private validShop: (shop: Shop) => boolean,
@@ -453,124 +462,167 @@ export class DouyinCollector {
       this.shop = undefined;
     }
   }
-  /** 下载一张商品图，失败就跳过（不因为一张图毁掉整次导出）。 */
-  private async downloadImage(url: string, dir: string, stem: string) {
+  /** 下载一张图并登记成可嵌进 Excel 的素材；失败返回 null，不毁整次导出。 */
+  private async fetchAsset(url: string, name: string): Promise<Asset | null> {
     try {
+      const extension = imageExtension(url, '');
+      if (extension !== 'png' && extension !== 'jpg') return null;
       const res = await fetch(url, {
         signal: this.controller?.signal,
         headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
       });
-      if (!res.ok) return '';
+      if (!res.ok) return null;
       const declared = Number(res.headers.get('content-length') || 0);
-      if (declared && declared > IMAGE_MAX_BYTES) return '';
+      if (declared && declared > IMAGE_MAX_BYTES) return null;
       const bytes = Buffer.from(await res.arrayBuffer());
-      if (!bytes.length || bytes.length > IMAGE_MAX_BYTES) return '';
-      await fs.mkdir(dir, { recursive: true });
-      const file = path.join(
-        dir,
-        `${stem}.${imageExtension(url, res.headers.get('content-type') || '')}`,
-      );
-      await fs.writeFile(file, bytes);
-      return file;
+      if (!bytes.length || bytes.length > IMAGE_MAX_BYTES) return null;
+      const id = createHash('sha256').update(bytes).digest('hex');
+      await fs.mkdir(this.cacheDirectory, { recursive: true });
+      const file = path.join(this.cacheDirectory, id);
+      try {
+        await fs.access(file);
+      } catch {
+        await fs.writeFile(file, bytes, { flag: "wx", mode: 0o600 });
+      }
+      const size = imageSize(bytes);
+      return {
+        id,
+        name,
+        url,
+        bytes: bytes.length,
+        width: size.width ?? 0,
+        height: size.height ?? 0,
+        format: extension,
+      };
     } catch {
-      return '';
+      return null;
     }
   }
+  /** 把抖店后台的商品详情摊成「商品资料模板」里的一份商品，导出后能直接再导入。 */
+  private async toProduct(good: ShopGoods, detail: Detail): Promise<Product> {
+    const productId = String(detail.product_id ?? good.goodsId);
+    const category = detail.category_detail || {};
+    const categoryPath = ['first_cname', 'second_cname', 'third_cname', 'fourth_cname']
+      .map((key) => String(category[key] || ''))
+      .filter(Boolean)
+      .join(' > ');
+    const product = newProduct(String(detail.out_product_id || productId), String(detail.name || good.title));
+    product.source = `抖店采集：${this.state.shopName || this.shop?.name || ''}`;
+    product.category = categoryPath;
+    product.brand = String(detail.brand_name || '');
+    product.reference = cents(detail.discount_price ?? 0);
+    // 主图排第一，其余取 pic；抖店模板 轮播图 5 格、详情图 20 格，多出来的按模板上限截断。
+    const gallery = (detail.pic || [])
+      .map((p) => imageUrlOf(p?.url))
+      .filter((url): url is string => !!url);
+    const first = imageUrlOf(detail.img);
+    if (first && !gallery.includes(first)) gallery.unshift(first);
+    const unique = [...new Set(gallery)].slice(0, 25);
+    const mainNames: string[] = [];
+    const detailNames: string[] = [];
+    for (const [index, url] of unique.entries()) {
+      const name = `${index < 5 ? 'main' : 'detail'}-${index}`;
+      const asset = await this.fetchAsset(url, name);
+      if (!asset) continue;
+      product.images[name] = asset;
+      (index < 5 ? mainNames : detailNames).push(name);
+    }
+    product.main = mainNames;
+    product.detail = detailNames;
+    const names = new Map<string, string>();
+    const groupsOf = new Map<string, string>();
+    for (const group of detail.spec_detail?.specs || [])
+      for (const value of group.values || []) {
+        names.set(String(value.id ?? ''), String(value.name ?? ''));
+        groupsOf.set(String(value.id ?? ''), String(group.name ?? ''));
+      }
+    const prices = detail.spec_prices || [];
+    if (prices.length > 100)
+      throw Error(`这件商品有 ${prices.length} 个规格，超过模板一格一行的上限 100，请单独拆开处理`);
+    product.skus = prices.map((price) => {
+      const ids = (price.spec_detail_ids || []).map((id) => String(id));
+      const options = ids.map((id) => ({ name: groupsOf.get(id) || '', value: names.get(id) || '' }));
+      const label = options.map((o) => o.value).filter(Boolean).join(' / ') || '默认规格';
+      const amount = cents(price.price ?? 0);
+      return {
+        spec: label,
+        group: amount,
+        single: amount,
+        stock: String(Number(price.stock_num ?? 0) || 0),
+        code: String(price.code || '').trim(),
+        options,
+      };
+    });
+    if (!product.skus.length) product.skus = [{ spec: '默认规格', group: '', single: '', stock: '' }];
+    return product;
+  }
+  /** 和拼多多、淘宝一致：一件商品一份含图模板，多件打成 ZIP，附导出结果.txt。 */
   async export(ids: string[], destination: string) {
     const picked = this.catalogue.filter((good) => ids.includes(good.goodsId));
     if (!picked.length) throw Error('没有选中的商品');
     this.update({ status: 'exporting', message: '正在读取商品详情', exportIds: ids });
-    const stem = path.basename(destination, path.extname(destination));
-    const imageRoot = path.join(path.dirname(destination), `${stem}_图片`);
+    const archive = new JSZip();
+    const report: string[] = [
+      `来源店铺：${this.state.shopName || this.shop?.name || ''}`,
+      `导出时间：${new Date().toISOString()}`,
+      '一件商品一份抖店商品资料模板，图片嵌在表格里，可以直接再导入本软件。',
+    ];
+    let single: Buffer | undefined;
+    let success = 0;
+    let firstError = '';
     try {
       await this.bridge.connect();
-      const rows: Cell[][] = [
-        [
-          '商品编号',
-          '商品标题',
-          '售价',
-          '划线价',
-          '总库存',
-          '累计销量',
-          '类目',
-          '规格',
-          '商品编码',
-          '规格库存',
-          '规格售价',
-          '主图文件',
-          '图片数',
-          '图片目录',
-        ],
-      ];
+      await fs.mkdir(this.cacheDirectory, { recursive: true });
       for (const [index, good] of picked.entries()) {
-        this.update({ message: `正在读取 ${index + 1}/${picked.length}：${good.title.slice(0, 20)}` });
-        const raw = await this.bridge.eval<string>(`(${previewDetail.toString()})(${JSON.stringify(good.goodsId)})`, 20000);
-        let detail: Detail | null = null;
+        this.guard();
+        this.update({
+          message: `正在读取 ${index + 1}/${picked.length}：${good.title.slice(0, 18)}`,
+          completed: index,
+          total: picked.length,
+        });
         try {
-          detail = JSON.parse(raw) as Detail | null;
-        } catch {
-          detail = null;
+          const raw = await this.bridge.eval<string>(
+            `(${previewDetail.toString()})(${JSON.stringify(good.goodsId)})`,
+            20000,
+          );
+          const detail = raw ? (JSON.parse(raw) as Detail | null) : null;
+          if (!detail) throw Error('读不到商品详情');
+          this.guard();
+          const product = await this.toProduct(good, detail);
+          const bytes = await exportProductWorkbook(product, this.templatePath, this.cacheDirectory);
+          success++;
+          single = bytes;
+          archive.file(`${good.goodsId}-${safeName(good.title)}.xlsx`, bytes);
+          report.push(
+            `${good.goodsId} ${good.title}：已生成含图 Excel（${product.skus.length} 个规格，${product.main.length + product.detail.length} 张图）`,
+          );
+        } catch (error) {
+          this.guard();
+          firstError ||= (error as Error).message;
+          report.push(`${good.goodsId} ${good.title}：失败，${(error as Error).message}`);
         }
-        if (!detail) {
-          rows.push([good.goodsId, good.title, good.price, '', '', '', '', '', '', '', '', '', 0, '']);
-          continue;
-        }
-        const productId = String(detail.product_id ?? good.goodsId);
-        const gallery = (detail.pic || []).map((p) => imageUrlOf(p?.url)).filter(Boolean);
-        const single = imageUrlOf(detail.img);
-        if (single && !gallery.includes(single)) gallery.unshift(single);
-        const folder = path.join(imageRoot, productId);
-        const saved: string[] = [];
-        for (const [i, url] of gallery.slice(0, IMAGE_LIMIT).entries()) {
-          const file = await this.downloadImage(url, folder, `${String(i + 1).padStart(2, '0')}`);
-          if (file) saved.push(path.basename(file));
-        }
-        const category = detail.category_detail || {};
-        const categoryPath = ['first_cname', 'second_cname', 'third_cname', 'fourth_cname']
-          .map((key) => String(category[key] || ''))
-          .filter(Boolean)
-          .join(' > ');
-        const specs = new Map<string, string>();
-        for (const group of detail.spec_detail?.specs || [])
-          for (const value of group.values || []) specs.set(String(value.id ?? ''), String(value.name ?? ''));
-        const prices = detail.spec_prices || [];
-        const common = [
-          productId,
-          String(detail.name ?? good.title),
-          cents(detail.discount_price),
-          cents(detail.market_price),
-          Number(detail.single_sku_stock ?? 0) || prices.reduce((sum, p) => sum + (Number(p.stock_num) || 0), 0),
-          Number(detail.total_buy_num ?? 0),
-          categoryPath,
-        ];
-        const imageCells: Cell[] = [saved[0] || '', saved.length, saved.length ? folder : ''];
-        if (!prices.length) rows.push([...common, '', '', '', '', ...imageCells]);
-        else
-          for (const price of prices)
-            rows.push([
-              ...common,
-              (price.spec_detail_ids || []).map((id) => specs.get(String(id)) || '').filter(Boolean).join(' / '),
-              price.code || '',
-              Number(price.stock_num ?? 0),
-              cents(price.price),
-              ...imageCells,
-            ]);
+        this.update({ completed: index + 1 });
       }
+      if (!success) throw Error(`所选商品均未导出：${firstError || '请查看每件商品的失败原因'}`);
+      archive.file('导出结果.txt', report.join('\r\n'));
+      const bytes =
+        picked.length === 1
+          ? single!
+          : await archive.generateAsync({
+              type: 'nodebuffer',
+              compression: 'DEFLATE',
+              compressionOptions: { level: 1 },
+            });
       await fs.mkdir(path.dirname(destination), { recursive: true });
-      await writeWorkbook(
-        [
-          {
-            name: '在售商品',
-            rows,
-            widths: [22, 52, 12, 12, 10, 10, 40, 24, 18, 10, 12, 20, 8, 40],
-          },
-        ],
-        destination,
-      );
-      const shots = rows.length - 1;
+      const temporary = `${destination}.${randomUUID()}.tmp`;
+      await fs.writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
+      await fs.rename(temporary, destination);
       this.update({
         status: 'done',
-        message: `已导出 ${picked.length} 件商品（${shots} 个 SKU），图片在 ${path.basename(imageRoot)}`,
+        message:
+          picked.length === 1
+            ? '已导出 1 件商品（含图 Excel）'
+            : `已导出 ${success} 件商品（ZIP 内每件一份 Excel）`,
         outputPath: destination,
       });
       return this.state;
@@ -578,7 +630,7 @@ export class DouyinCollector {
       this.controller = undefined;
     }
   }
-  /** 抖店采集目前只出 Excel，不进商品库，明确告诉调用方。 */
+  /** 抖店采集只出 Excel，不进商品库，明确告诉调用方。 */
   async saveToLibrary() {
     throw Error('抖店的店铺商品采集目前只支持导出 Excel，暂不支持存入商品库');
   }

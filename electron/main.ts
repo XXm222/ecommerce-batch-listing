@@ -717,9 +717,11 @@ else {
                 normalizePlatform(current.platform) === 'taobao',
             ),
       );
-      // 抖店同一套语义（列表采集 → 勾选导出 Excel）。抖店导出的是自带表头的清单，
-      // 不套模板，所以不需要传模板路径。
+      // 抖店与拼多多/淘宝同一套语义（读在售列表 → 勾选导出含图 Excel）。
+      // 导出用的是抖店版商品资料模板，所以模板路径与缓存目录都要传进去。
       douyinCollector = new DouyinCollector(
+        path.join(app.getPath('userData'), 'collection-cache'),
+        resource('templates', '抖店商品资料模板.xlsx'),
         decryptShopPassword,
         (state) => {
           if (window && !window.isDestroyed()) window.webContents.send('collection:changed', state);

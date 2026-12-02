@@ -279,6 +279,17 @@ export async function exportProductWorkbook(p: Product, template: string, assets
         ['轮播图', p.main, 10],
         ['详情图', p.detail, 50],
       ] as const);
+  // 图片清单的「用途」通常只写在每组第一行（合并单元格），下面几行是空的。
+  // 按行序把上一个用途补到空行，这样「轮播图 5 格 / 详情图 20 格」才都能对上。
+  let lastLabel = '';
+  for (const row of [...rows[2]].sort((a, b) => Number(a['@r']) - Number(b['@r']))) {
+    const rowNumber = Number(row['@r']);
+    const value = content(
+      array(row.c).find((c: { '@r'?: string }) => c['@r'] === `A${rowNumber}`),
+    ).trim();
+    if (value) lastLabel = value;
+    else if (lastLabel && rowNumber > 4) set(2, rowNumber, 0, lastLabel);
+  }
   for (const [label, names, max] of groups) {
     if (names.length > max) throw Error(`${label}最多 ${max} 张`);
     const slots = rows[2].filter(
