@@ -111,3 +111,13 @@ test('图片后缀按 Content-Type 与 URL 兜底判断，协议相对地址补 
   assert.equal(imageUrlOf('data:image/png;base64,AAAA'), '');
   assert.equal(imageUrlOf(null), '');
 });
+
+test('轮辋直径从规格文案解析，解析不到就留空', () => {
+  const { rimOf } = require('../dist-electron/electron/douyin-collector.js');
+  assert.equal(rimOf('225/45R17'), '17英寸');
+  assert.equal(rimOf('175/60R15 84H EC300+'), '15英寸');
+  assert.equal(rimOf('195/65R16C 104/102T'), '16英寸');
+  assert.equal(rimOf('13-15寸全系'), '');
+  assert.equal(rimOf('EC300+ 售后专用链接'), '');
+  assert.equal(rimOf(''), '');
+});

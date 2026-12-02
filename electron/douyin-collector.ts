@@ -228,6 +228,17 @@ const cents = (value: unknown) => {
 const safeName = (name: string) =>
   name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 60) || '未命名商品';
 
+/**
+ * 从规格/标题文案里取轮辋直径：「225/45R17」「175/60R15 84H」→「17英寸」「15英寸」。
+ * 抖店详情接口不返回属性值，但轮胎规格文案里一定带这个数字。
+ */
+export function rimOf(text: string): string {
+  const matched = String(text || '').match(/(?:\d{3}\/\d{2}\s*R|\bR\s*)(\d{2})(?:\.5)?(?![0-9])/i);
+  if (!matched) return '';
+  const inch = Number(matched[1]);
+  return inch >= 10 && inch <= 26 ? `${inch}英寸` : '';
+}
+
 export class DouyinCollector {
   state: CollectionState = {
     shopId: '',
@@ -539,9 +550,17 @@ export class DouyinCollector {
     const prices = detail.spec_prices || [];
     if (prices.length > 100)
       throw Error(`这件商品有 ${prices.length} 个规格，超过模板一格一行的上限 100，请单独拆开处理`);
+    const groups = detail.spec_detail?.specs || [];
+    const single = groups.length === 1 ? groups[0] : undefined;
     product.skus = prices.map((price) => {
       const ids = (price.spec_detail_ids || []).map((id) => String(id));
-      const options = ids.map((id) => ({ name: groupsOf.get(id) || '', value: names.get(id) || '' }));
+      let options = ids.map((id) => ({ name: groupsOf.get(id) || '', value: names.get(id) || '' }));
+      // 单规格商品后端常常不给 spec_detail_ids，用类目规格的唯一选项补上，
+      // 免得导出成「默认 / 默认」这种看不出规格的行。
+      if (!options.length && single && (single.values || []).length === 1)
+        options = [
+          { name: String(single.name || ''), value: String(single.values?.[0]?.name || '') },
+        ];
       const label = options.map((o) => o.value).filter(Boolean).join(' / ') || '默认规格';
       const amount = cents(price.price ?? 0);
       return {
@@ -551,6 +570,9 @@ export class DouyinCollector {
         stock: String(Number(price.stock_num ?? 0) || 0),
         code: String(price.code || '').trim(),
         options,
+        // 抖店后台「轮辋直径」是按属性提交的，详情接口不返回属性值，
+        // 但规格文案里一定带（175/60R15），从文案解析出来导回模板。
+        rim: rimOf(label) || rimOf(product.title),
       };
     });
     if (!product.skus.length) product.skus = [{ spec: '默认规格', group: '', single: '', stock: '' }];
