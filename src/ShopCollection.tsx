@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+﻿import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
@@ -18,7 +18,7 @@ import {
   Store,
 } from 'lucide-react';
 import { Modal } from './components';
-import { normalizePlatform } from './platforms';
+import { normalizePlatform, platformMeta } from './platforms';
 import type { CollectionState, Shop, ShopGoods } from './types';
 
 const empty: CollectionState = {
@@ -100,7 +100,8 @@ export function ShopCollection({
   }, []);
   const active = ['listing', 'exporting'].includes(state.status),
     busy = active || requesting;
-  const choices = shops.filter((s) => normalizePlatform(s.platform) === 'pdd');
+  // 三家后台都支持「读在售列表 → 勾选导出」，所以按平台是否开放来筛，不再写死拼多多。
+  const choices = shops.filter((s) => platformMeta(s.platform).enabled);
   const filtered = state.goods.filter(
     (g) => !search || g.title.toLowerCase().includes(search) || g.goodsId.includes(search),
   );
@@ -172,7 +173,7 @@ export function ShopCollection({
       <div className="page-heading collection-heading">
         <div>
           <h1>店铺商品采集</h1>
-          <p>勾选拼多多在售商品存入资料库，也可以导出含图 Excel。</p>
+          <p>勾选在售商品导出成 Excel（拼多多、淘宝可同时存入资料库，抖店只出 Excel）。</p>
         </div>
         <span className="collection-format">
           <FileSpreadsheet size={17} aria-hidden="true" />
@@ -193,7 +194,7 @@ export function ShopCollection({
               onChange={(e) => void load(e.target.value)}
             >
               <option value="">
-                {choices.length ? '选择来源拼多多店铺' : '请先添加拼多多店铺'}
+                {choices.length ? '选择来源店铺' : '请先添加店铺'}
               </option>
               {choices.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -475,7 +476,7 @@ export function ShopCollection({
                         ? '可以重新读取，或切换另一家来源店铺。'
                         : choices.length
                           ? '在上方选择来源店铺，读取在售商品后，勾选需要采集的商品。'
-                          : '先在店铺管理中保存拼多多账号，再勾选要采集的商品。')}
+                          : '先在店铺管理中保存店铺账号，再勾选要采集的商品。')}
                 </p>
                 <div className="collection-empty-actions">
                   {emptyFailure ? (
@@ -505,7 +506,7 @@ export function ShopCollection({
                   ) : !choices.length ? (
                     <button className="button primary" disabled={busy || disabled} onClick={onAdd}>
                       <Plus size={16} aria-hidden="true" />
-                      添加拼多多店铺
+                      添加店铺
                     </button>
                   ) : null}
                 </div>

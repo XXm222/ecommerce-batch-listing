@@ -38,6 +38,7 @@ import { exportBrowserExtension } from './browser-installation';
 import { exportProductFiles } from './workbook-export';
 import { ShopCollector } from './shop-collector';
 import { TaobaoCollector } from './platforms/taobao-collector';
+import { DouyinCollector } from './douyin-collector';
 import { AppUpdater } from './app-updater';
 import { prepareAutomaticInstall, acknowledgeAutomaticInstall } from './auto-install';
 import { isTaobaoProduct, safeImageName } from '../src/domain';
@@ -83,8 +84,9 @@ let shopLoginBusy = false;
 let lastLoginShopId = '';
 let collector: ShopCollector;
 let taobaoCollector: TaobaoCollector;
+let douyinCollector: DouyinCollector;
 /** 当前活动的采集器：按店铺平台在 collection:list 时切换。 */
-let activeCollector: ShopCollector | TaobaoCollector;
+let activeCollector: ShopCollector | TaobaoCollector | DouyinCollector;
 const root = () => app.getAppPath();
 const resource = (...segments: string[]) =>
   path.join(
@@ -715,6 +717,23 @@ else {
                 normalizePlatform(current.platform) === 'taobao',
             ),
       );
+      // 抖店同一套语义（列表采集 → 勾选导出 Excel）。抖店导出的是自带表头的清单，
+      // 不套模板，所以不需要传模板路径。
+      douyinCollector = new DouyinCollector(
+        decryptShopPassword,
+        (state) => {
+          if (window && !window.isDestroyed()) window.webContents.send('collection:changed', state);
+        },
+        (shop) =>
+          store
+            .all<Shop>('shops')
+            .some(
+              (current) =>
+                current.id === shop.id &&
+                current.updatedAt === shop.updatedAt &&
+                normalizePlatform(current.platform) === 'douyin',
+            ),
+      );
       activeCollector = collector;
       handler('collection:state', () => activeCollector.state);
       handler('collection:cancel', () => activeCollector.cancel());
@@ -727,7 +746,11 @@ else {
           if (!shop?.credentialsSaved) throw Error('请先到店铺管理保存账号密码');
           requireEnabledPlatform(shop.platform);
           activeCollector =
-            normalizePlatform(shop.platform) === 'taobao' ? taobaoCollector : collector;
+            normalizePlatform(shop.platform) === 'taobao'
+              ? taobaoCollector
+              : normalizePlatform(shop.platform) === 'douyin'
+                ? douyinCollector
+                : collector;
           return activeCollector.list(shop);
         },
         true,
@@ -777,12 +800,14 @@ else {
         async (input: { shopId: string; ids: string[] }) => {
           guardAgent();
           if (runner.isActive) throw Error('请等待当前商品任务结束，再采集店铺商品');
+          if (activeCollector === douyinCollector)
+            throw Error('抖店的店铺商品采集目前只支持导出 Excel，暂不支持存入商品库');
           if (
             activeCollector !== collector ||
             !input?.shopId ||
             input.shopId !== collector.state.shopId
           )
-            throw Error('来源店铺已变化，请重新读取拼多多在售列表');
+            throw Error('来源店铺已变化，请重新读取该店铺的在售列表');
           const shopId = input.shopId;
           const existing = new Set(
             store
