@@ -492,6 +492,8 @@ export interface DesktopApi {
   probeDouyinVisibleBrand(shopId: string): Promise<DouyinBrandProbeResult>;
   /** 本机运行环境自检：系统版本、缩放、磁盘、浏览器、连接服务。 */
   checkEnvironment(): Promise<EnvCheckReport>;
+  /** 打开开源仓库（关于页用；桌面端不允许直接跳外链）。 */
+  openRepository(): Promise<unknown>;
   /** 首次安装或版本变化后主进程自动自检，不合格时推一次；返回取消监听。 */
   onEnvNotice(listener: (report: EnvCheckReport) => void): () => void;
   /** 按后台 schema 导出某个叶子类目的属性清单（只读，不发布不保存）。 */
@@ -508,8 +510,8 @@ export interface DesktopApi {
   categories(input: {
     kind: 'roots' | 'children' | 'detail';
     id?: number;
-    /** 必须传商品 ID；IPC 按商品绑定的店铺读取类目树。 */
-    productId: string;
+    /** 店铺 ID：类目树按店铺资质返回，不同店铺不一样。 */
+    shopId: string;
   }): Promise<
     | { id: number; name: string; leaf: boolean }[]
     | { id: number; path: string; names: string[]; leaf: boolean }

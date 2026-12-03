@@ -75,8 +75,8 @@ function CategoryPicker({
 
   const load = async (index: number, parentId?: number) => {
     if (stale) return;
-    if (!productId || !shopId) {
-      setError('这件商品还没有绑定目标店铺；请先绑定店铺，再读取类目');
+    if (!shopId) {
+      setError('请先选择店铺，再读取类目');
       return;
     }
     const seq = ++requestSeq.current;
@@ -84,7 +84,7 @@ function CategoryPicker({
     setError('');
     try {
       const rows = (await window.desktop.categories(
-        parentId ? { kind: 'children', id: parentId, productId } : { kind: 'roots', productId },
+        parentId ? { kind: 'children', id: parentId, shopId } : { kind: 'roots', shopId },
       )) as Node[] | undefined;
       if (seq !== requestSeq.current) return;
       const next = (rows || []).filter((row) => Number.isInteger(row.id) && row.name);
@@ -113,8 +113,8 @@ function CategoryPicker({
     setDetail(null);
     if (node.leaf) {
       if (stale) return;
-      if (!productId || !shopId) {
-        setError('这件商品还没有绑定目标店铺；请先绑定店铺，再读取类目');
+      if (!shopId) {
+        setError('请先选择店铺，再读取类目');
         return;
       }
       const seq = ++requestSeq.current;
@@ -124,7 +124,7 @@ function CategoryPicker({
         const found = (await window.desktop.categories({
           kind: 'detail',
           id: node.id,
-          productId,
+          shopId,
         })) as Detail | undefined;
         if (seq !== requestSeq.current) return;
         setDetail(found || null);

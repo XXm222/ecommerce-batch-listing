@@ -176,6 +176,15 @@ export function Settings({
                 电商批量上架助手 {version || ''} · 本机运行，资料不出电脑 · 源码许可 PolyForm
                 Noncommercial 1.0.0（非商业使用）
               </p>
+              <p className="quiet-note about-repository">
+                <button
+                  className="text-button"
+                  onClick={() => void window.desktop.openRepository()}
+                  type="button"
+                >
+                  开源仓库：github.com/XXm222/pdd-batch-listing
+                </button>
+              </p>
             </div>
           </div>
         </article>

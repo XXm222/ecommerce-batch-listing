@@ -1,4 +1,10 @@
 import { recordError, writeDiagnostic } from './error-diagnostics';
+
+/** 开源仓库地址：关于页展示用，桌面端不能直接打开外链，走 IPC 交给 shell。 */
+const REPOSITORY_URL = 'https://github.com/XXm222/pdd-batch-listing';
+
+/** 抖店类目树缓存（30 分钟），只在选类目时按需创建，不拖慢启动。 */
+let douyinCategories: DouyinCategoryService | null = null;
 import { collectEnvironment, shouldAutoCheck } from './env-check';
 import { collectAppHealth } from './app-health';
 import {
@@ -28,6 +34,8 @@ import { PlatformRegistry } from './platforms/registry';
 import { loadDouyinProfile, previewDouyinCategoryMapping } from './platforms/douyin-profile';
 import { ShopLoginError } from './platforms/shop-login';
 import { ExecutionError } from './execution';
+import { BrowserBridge } from './browser-bridge';
+import { DouyinCategoryService } from './douyin-category-service';
 import {
   DEFAULT_PLATFORM,
   normalizePlatform,
@@ -692,6 +700,29 @@ else {
       }, true);
       handler('browser:connection', () => bridgeSetup.start());
       handler('env:check', () => envReport());
+      handler('app:open-repository', () => shell.openExternal(REPOSITORY_URL), true);
+      handler('categories:query', async (input: unknown) => {
+        const value = (input || {}) as { kind?: unknown; id?: unknown; shopId?: unknown };
+        const kind = String(value.kind || '');
+        const shopId = String(value.shopId || '').trim();
+        if (!shopId) throw new Error('请先选择店铺，再读取类目');
+        const shop = workspace().shops.find((item) => item.id === shopId);
+        if (!shop) throw new Error('找不到这个店铺，可能已被删除；请刷新后重试');
+        const platform = normalizePlatform(shop.platform);
+        if (platform !== 'douyin')
+          throw new Error(
+            ['拼多多', '淘宝'].includes(platform)
+              ? '类目选择器目前只接抖店后台；' + platform + '请直接在商品资料里手填类目'
+              : '这个平台还不支持读取类目',
+          );
+        douyinCategories ??= new DouyinCategoryService(
+          new BrowserBridge('https://fxg.jinritemai.com/ffa/g/list'),
+        );
+        if (kind === 'roots') return douyinCategories.roots();
+        if (kind === 'children') return douyinCategories.children(Number(value.id || 0));
+        if (kind === 'detail') return douyinCategories.detail(Number(value.id || 0));
+        throw new Error('类目请求参数不正确');
+      });
       handler(
         'browser:export-extension',
         async () => {

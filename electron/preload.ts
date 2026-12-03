@@ -64,6 +64,7 @@ const api: DesktopApi = {
   installTemplates: (productId) => call('shops:install-templates', productId),
   probeDouyinVisibleBrand: (shopId) => call('douyin:probe-visible-brand', { shopId }),
   checkEnvironment: () => call('env:check'),
+  openRepository: () => call('app:open-repository'),
   douyinAttributeSheet: (input) => call('douyin:attribute-sheet', input),
   previewDouyinCategoryMapping: (input) => call('douyin:preview-category-mapping', input),
   categories: (input) => call('categories:query', input),
