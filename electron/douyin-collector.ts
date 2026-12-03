@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import JSZip from 'jszip';
@@ -7,6 +8,7 @@ import type { Asset, CollectionState, Product, ProductAttribute, Shop, ShopGoods
 import { newProduct } from '../src/domain';
 import { exportProductWorkbook } from './workbook-export';
 import { BrowserBridge } from './browser-bridge';
+import { ExecutionError } from './execution';
 
 const ORIGIN = 'https://fxg.jinritemai.com';
 const LIST = `${ORIGIN}/ffa/g/list`;
@@ -394,6 +396,45 @@ export class DouyinCollector {
     this.state = { ...this.state, ...patch };
     this.emit(this.state);
   }
+  /** 采集过程写文件日志：别人机器上卡住时，这段日志能直接说明卡在哪一步。 */
+  private log(message: string) {
+    const line = `${new Date().toISOString()} ${message}\n`;
+    try {
+      mkdirSync(this.cacheDirectory, { recursive: true });
+      appendFileSync(path.join(this.cacheDirectory, 'collection.log'), line);
+    } catch {
+      /* 日志写不进去不影响采集 */
+    }
+  }
+  /**
+   * 每一步都必须有上限：卡住不动的界面比报错更难排查。
+   * 超时后抛带动作指引的错误，并把原因写进日志。
+   */
+  private async withTimeout<T>(
+    label: string,
+    timeoutMs: number,
+    hint: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
+    this.log(`开始 ${label}`);
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        this.log(`${label} 超时 ${timeoutMs}ms`);
+        reject(new ExecutionError('browser_unavailable', hint, 'retry'));
+      }, timeoutMs);
+    });
+    try {
+      const value = await Promise.race([work(), timeout]);
+      this.log(`完成 ${label}`);
+      return value;
+    } catch (error) {
+      this.log(`${label} 失败：${error instanceof Error ? error.message : String(error)}`);
+      throw error;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
   private guard() {
     if (this.controller?.signal.aborted) throw Error('已停止采集');
     if (this.shop && !this.validShop(this.shop)) throw Error('店铺资料已修改，请重新选择店铺');
@@ -564,9 +605,20 @@ export class DouyinCollector {
     };
     this.emit(this.state);
     try {
-      await this.bridge.connect();
+      await this.withTimeout(
+        'connect',
+        25_000,
+        '浏览器连接服务 25 秒没有响应。请先确认：①「设置 → 浏览器」里服务状态是「已连接」；②那个浏览器是平时登录抖店的那个（扩展装在哪个浏览器，就只认哪个）；③杀毒软件没有拦住 127.0.0.1:10086。修好后点「重新读取」。',
+        () => this.bridge.connect(),
+      );
       this.guard();
-      await this.ensureShop();
+      this.update({ message: '已连上浏览器，正在核对店铺' });
+      await this.withTimeout(
+        'ensureShop',
+        20_000,
+        '浏览器连上了，但读不到抖店后台页面。请确认浏览器里已经登录抖店、并且当前标签页没有被关掉。',
+        () => this.ensureShop(),
+      );
       this.guard();
       this.update({ message: '正在打开商品管理' });
       await this.bridge.navigate(LIST);
@@ -581,7 +633,13 @@ export class DouyinCollector {
       );
       let complete = false;
       let reason = '';
-      const api = await this.apiList();
+      this.update({ message: '正在通过后台接口读取商品' });
+      const api = await this.withTimeout(
+        'apiList',
+        120_000,
+        '接口读取超过 2 分钟没有结束。多半是后台登录态失效（被踢回登录页）或网络卡住：请在浏览器里刷新抖店后台，确认还能打开发布页，再点「重新读取」。',
+        () => this.apiList(),
+      );
       if (api === null) {
         this.update({ message: '接口没返回商品，改用读取页面表格' });
         await this.openList();

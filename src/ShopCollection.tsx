@@ -72,6 +72,8 @@ export function ShopCollection({
   const [requesting, setRequesting] = useState(false);
   const [error, setError] = useState('');
   const [progress, setProgress] = useState(false);
+  const [waited, setWaited] = useState(0);
+  const startedAt = useRef(0);
   const previous = useRef(empty);
   useEffect(() => {
     let alive = true;
@@ -99,6 +101,21 @@ export function ShopCollection({
       off();
     };
   }, []);
+  // 读取阶段显示秒数：卡住时至少能看出"已经等了多久"，而不是像死机。
+  useEffect(() => {
+    if (state.status !== 'listing') {
+      startedAt.current = 0;
+      setWaited(0);
+      return;
+    }
+    if (!startedAt.current) startedAt.current = Date.now();
+    const timer = setInterval(
+      () => setWaited(Math.floor((Date.now() - (startedAt.current || Date.now())) / 1000)),
+      1000,
+    );
+    return () => clearInterval(timer);
+  }, [state.status]);
+  const wake = state.status === 'listing' && waited >= 3 ? `（已等待 ${waited} 秒）` : '';
   const active = ['listing', 'exporting'].includes(state.status),
     busy = active || requesting;
   // 三家后台都支持「读在售列表 → 勾选导出」，所以按平台是否开放来筛，不再写死拼多多。
@@ -270,7 +287,7 @@ export function ShopCollection({
           {reading && hasGoods ? (
             <div className="collection-notice" role="status">
               <LoaderCircle size={16} className="spin" aria-hidden="true" />
-              <span>{state.message}</span>
+              <span>{state.message}{wake}</span>
               <button className="text-button" onClick={cancel}>
                 停止读取
               </button>
@@ -442,7 +459,7 @@ export function ShopCollection({
                   ))}
                 </div>
                 <div className="collection-loading-copy">
-                  <p role="status">{state.message || '正在读取店铺商品…'}</p>
+                  <p role="status">{state.message || '正在读取店铺商品…'}{wake}</p>
                   <button className="text-button" onClick={cancel}>
                     停止读取
                   </button>
