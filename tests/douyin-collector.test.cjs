@@ -1,4 +1,4 @@
-﻿const { test } = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
@@ -120,4 +120,15 @@ test('轮辋直径从规格文案解析，解析不到就留空', () => {
   assert.equal(rimOf('13-15寸全系'), '');
   assert.equal(rimOf('EC300+ 售后专用链接'), '');
   assert.equal(rimOf(''), '');
+});
+
+test('多规格只认自己那条规格的轮辋，绝不回退标题', () => {
+  const { rimForSku } = require('../dist-electron/electron/douyin-collector.js');
+  // 自己带就用自己
+  assert.equal(rimForSku('175/60R15 81H SP31', '玲珑轮胎 13-15寸', true), '15英寸');
+  // 自己不带：多规格必须留空，否则所有 SKU 会写成同一个值
+  assert.equal(rimForSku('普通花纹', '玲珑轮胎 225/45R17', true), '');
+  // 单规格才允许回退标题
+  assert.equal(rimForSku('普通花纹', '玲珑轮胎 225/45R17', false), '17英寸');
+  assert.equal(rimForSku('', '', true), '');
 });

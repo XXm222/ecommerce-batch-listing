@@ -113,6 +113,30 @@ export function fetchProductPage(page: number, size: number) {
     .catch((err) => JSON.stringify({ code: -1, msg: String(err), total: 0, rows: [] }));
 }
 
+/** 探店铺编号：用同一套列表接口只取 1 条，`data[0].shop_id` 就是当前登录店铺的编号。 */
+export function probeShopInfo() {
+  const query = new URLSearchParams({
+    page: '0',
+    pageSize: '1',
+    tab: 'onSale',
+    business_type: '4',
+    is_online: '1',
+    check_status: '3',
+    status: '0',
+    appid: '1',
+  });
+  return fetch(`/product/tproduct/list?${query.toString()}`, { credentials: 'include' })
+    .then((res) => res.json())
+    .then((json) =>
+      JSON.stringify({
+        code: Number(json?.code ?? -1),
+        total: Number(json?.total ?? 0),
+        shopId: String((Array.isArray(json?.data) && json.data[0]?.shop_id) || ''),
+      }),
+    )
+    .catch((err) => JSON.stringify({ code: -1, total: 0, shopId: '', msg: String(err) }));
+}
+
 type Cell = string | number;
 const esc = (value: Cell) =>
   String(value)
@@ -239,6 +263,16 @@ export function rimOf(text: string): string {
   return inch >= 10 && inch <= 26 ? `${inch}英寸` : '';
 }
 
+/**
+ * 单个 SKU 的轮辋直径：多规格时只能用这条 SKU 自己的文案，
+ * 回退标题会把不同规格写成同一个值（导回去就是错属性）。
+ */
+export function rimForSku(label: string, title: string, multiSku: boolean): string {
+  const own = rimOf(label);
+  if (own) return own;
+  return multiSku ? '' : rimOf(title);
+}
+
 export class DouyinCollector {
   state: CollectionState = {
     shopId: '',
@@ -253,6 +287,7 @@ export class DouyinCollector {
   private controller?: AbortController;
   private bridge = new BrowserBridge(`${ORIGIN}/ffa/g/list`);
   private shop?: Shop;
+  private lastShop?: Shop;
   private catalogue: ShopGoods[] = [];
   get busy() {
     return !!this.controller;
@@ -280,10 +315,37 @@ export class DouyinCollector {
     if (this.busy) throw Error('正在读取店铺，请等待当前操作结束');
     this.controller = new AbortController();
   }
-  /** 确认浏览器停在这家店的后台，停错了就给出可照做的提示。 */
+  /** 读当前浏览器停在哪个店铺（拿不到返回空串）。 */
+  private async probeShopId(): Promise<string> {
+    try {
+      const raw = await this.bridge.eval<string>(`(${probeShopInfo.toString()})()`, 20000);
+      const parsed = JSON.parse(raw) as { shopId?: string };
+      return String(parsed?.shopId || '').trim();
+    } catch {
+      return '';
+    }
+  }
+  /**
+   * 确认浏览器停在这家店的后台。
+   * 判据优先用店铺编号（和上架侧一致），拿不到编号才退回店名，
+   * 未绑定时直接停手，避免把 A 店的商品写进 B 店的资料。
+   */
   private async ensureShop() {
-    const shop = this.shop!;
-    if (!shop.douyinShopId) return;
+    const shop = this.shop ?? this.lastShop;
+    if (!shop) throw Error('请先读取一次在售商品，再导出');
+    const seenId = await this.probeShopId();
+    const bound = String(shop.douyinShopId || '').trim();
+    if (!bound) {
+      if (seenId)
+        throw Error(
+          `这家店还没绑定后台编号（后台现在是 ${seenId}）。请先在店铺管理点「核对登录」完成绑定，再采集，避免串店。`,
+        );
+    } else if (seenId && seenId !== bound) {
+      throw Error(
+        `浏览器现在停在店铺编号 ${seenId}，而任务要处理的是 ${bound}（${shop.name}）。请先切回这家店再采集。`,
+      );
+    }
+    if (seenId) return;
     const seen = await this.bridge.eval<string>(
       `(() => { const el = document.querySelector('[class*=headerShopName] [class*=userName]') || document.querySelector('[class*=headerShopName]'); return (el && el.textContent || '').trim(); })()`,
     );
@@ -322,10 +384,12 @@ export class DouyinCollector {
       '点了「商品管理」仍未出现商品列表，请确认这家店已登录且能打开商品管理页',
     );
   }
-  private async apiList() {
+  private async apiList(): Promise<{ total: number; complete: boolean; reason: string } | null> {
     const seen = new Map<string, ShopGoods>();
     let total = 0;
     let worked = false;
+    let complete = false;
+    let reason = '';
     for (let page = 0; page < 200; page++) {
       this.guard();
       const raw = await this.bridge.eval<string>(`(${fetchProductPage.toString()})(${page}, 20)`, 25000);
@@ -353,6 +417,7 @@ export class DouyinCollector {
       }
       if (!parsed || parsed.code !== 0) {
         if (page === 0) return null;
+        reason = `第 ${page + 1} 页读取失败${parsed?.msg ? `（${parsed.msg}）` : ''}`;
         break;
       }
       worked = true;
@@ -379,13 +444,22 @@ export class DouyinCollector {
         completed: this.catalogue.length,
         message: `已读取 ${this.catalogue.length} 件在售商品`,
       });
-      if (!fresh || (total && this.catalogue.length >= total) || !parsed.rows.length) break;
+      if (!fresh) {
+        reason = `第 ${page + 1} 页没有新商品`;
+        break;
+      }
+      if (!parsed.rows.length || (total && this.catalogue.length >= total)) {
+        complete = true;
+        break;
+      }
+      if (page === 199) reason = '超过 200 页上限，后面还有商品没读';
     }
-    return worked ? total : null;
+    return worked ? { total, complete, reason } : null;
   }
   async list(shop: Shop) {
     this.begin();
     this.shop = shop;
+    this.lastShop = shop;
     this.catalogue = [];
     this.state = {
       shopId: shop.id,
@@ -414,11 +488,15 @@ export class DouyinCollector {
         20000,
         '没有打开抖店后台，请确认这家店已经登录，并且浏览器停在抖店页面',
       );
-      const apiTotal = await this.apiList();
-      if (apiTotal === null) {
+      let complete = false;
+      let reason = '';
+      const api = await this.apiList();
+      if (api === null) {
         this.update({ message: '接口没返回商品，改用读取页面表格' });
         await this.openList();
         const seen = new Set<string>();
+        let domComplete = false;
+        let domReason = '';
         for (let page = 0; page < 100; page++) {
         this.guard();
         const raw = JSON.parse(await this.bridge.eval<string>(`(${readSaleRows.toString()})()`, 10000)) as {
@@ -446,11 +524,21 @@ export class DouyinCollector {
           completed: this.catalogue.length,
           message: `已读取 ${this.catalogue.length} 件在售商品`,
         });
-        if (!fresh || !raw.hasNext) break;
+        if (!raw.hasNext) {
+          domComplete = true;
+          break;
+        }
+        if (!fresh) {
+          domReason = `第 ${page + 1} 页没有新商品`;
+          break;
+        }
         this.update({ message: `正在翻第 ${page + 2} 页` });
         const before = await this.bridge.eval<string>(`(${salePageNumber.toString()})()`);
         const turned = await this.bridge.eval<boolean>(`(${nextSalePage.toString()})()`);
-        if (!turned) break;
+        if (!turned) {
+          domReason = `第 ${page + 1} 页点不动下一页`;
+          break;
+        }
         await this.bridge.wait(
           async () => {
             this.guard();
@@ -461,11 +549,19 @@ export class DouyinCollector {
           '点了下一页但页码没有变化，采集停在这一页',
         );
         }
+        complete = domComplete;
+        reason = domReason;
+      } else {
+        complete = api.complete;
+        reason = api.reason;
       }
+      const expected = this.state.total || this.catalogue.length;
       this.update({
         status: 'ready',
-        completeList: true,
-        message: `共 ${this.catalogue.length} 件在售商品，勾选后导出`,
+        completeList: complete,
+        message: complete
+          ? `共 ${this.catalogue.length} 件在售商品，勾选后导出`
+          : `已读取 ${this.catalogue.length} / ${expected} 件，没读全：${reason || '未知原因'}。可以导出已读到的部分`,
       });
       return this.state;
     } finally {
@@ -572,7 +668,7 @@ export class DouyinCollector {
         options,
         // 抖店后台「轮辋直径」是按属性提交的，详情接口不返回属性值，
         // 但规格文案里一定带（175/60R15），从文案解析出来导回模板。
-        rim: rimOf(label) || rimOf(product.title),
+        rim: rimForSku(label, product.title, prices.length > 1),
       };
     });
     if (!product.skus.length) product.skus = [{ spec: '默认规格', group: '', single: '', stock: '' }];
@@ -582,18 +678,25 @@ export class DouyinCollector {
   async export(ids: string[], destination: string) {
     const picked = this.catalogue.filter((good) => ids.includes(good.goodsId));
     if (!picked.length) throw Error('没有选中的商品');
+    this.begin();
+    this.shop = this.lastShop;
+    const shopName = this.state.shopName || this.shop?.name || '';
     this.update({ status: 'exporting', message: '正在读取商品详情', exportIds: ids });
     const archive = new JSZip();
     const report: string[] = [
-      `来源店铺：${this.state.shopName || this.shop?.name || ''}`,
+      `来源店铺：${shopName}`,
       `导出时间：${new Date().toISOString()}`,
       '一件商品一份抖店商品资料模板，图片嵌在表格里，可以直接再导入本软件。',
     ];
     let single: Buffer | undefined;
     let success = 0;
     let firstError = '';
+    let temporary = '';
     try {
       await this.bridge.connect();
+      this.guard();
+      await this.ensureShop();
+      this.guard();
       await fs.mkdir(this.cacheDirectory, { recursive: true });
       for (const [index, good] of picked.entries()) {
         this.guard();
@@ -636,9 +739,10 @@ export class DouyinCollector {
               compressionOptions: { level: 1 },
             });
       await fs.mkdir(path.dirname(destination), { recursive: true });
-      const temporary = `${destination}.${randomUUID()}.tmp`;
+      temporary = `${destination}.${randomUUID()}.tmp`;
       await fs.writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
       await fs.rename(temporary, destination);
+      temporary = '';
       this.update({
         status: 'done',
         message:
@@ -648,8 +752,13 @@ export class DouyinCollector {
         outputPath: destination,
       });
       return this.state;
+    } catch (error) {
+      if (this.controller?.signal.aborted) this.update({ status: 'idle', message: '已停止导出，没有写文件' });
+      throw error;
     } finally {
+      if (temporary) await fs.rm(temporary, { force: true }).catch(() => undefined);
       this.controller = undefined;
+      this.shop = undefined;
     }
   }
   /** 抖店采集只出 Excel，不进商品库，明确告诉调用方。 */
