@@ -1,5 +1,6 @@
 import { recordError, writeDiagnostic } from './error-diagnostics';
 import { collectEnvironment, shouldAutoCheck } from './env-check';
+import { collectAppHealth } from './app-health';
 import {
   app,
   BrowserWindow,
@@ -21,6 +22,7 @@ import { Worker } from 'node:worker_threads';
 import { Store } from './store';
 import type { ImportFailure } from './importer';
 import { prepareTasks, TaskRunner } from './task-runner';
+import { parseWorkbook } from './importer';
 import { pickShop } from './shop-pick';
 import { PlatformRegistry } from './platforms/registry';
 import { loadDouyinProfile, previewDouyinCategoryMapping } from './platforms/douyin-profile';
@@ -30,6 +32,7 @@ import {
   DEFAULT_PLATFORM,
   normalizePlatform,
   platformMeta,
+  PLATFORM_IDS,
   requireEnabledPlatform,
 } from '../src/platforms';
 import { sanitizeProducts, saveCollectedProduct } from './product-service';
@@ -243,6 +246,38 @@ function writeEnvCheckVersion(version: string) {
   } catch {}
 }
 /**
+ * 环境 + 程序自身的完整体检。
+ *
+ * 环境项回答「这台电脑够不够用」，程序项回答「这套软件本身有没有坏」，
+ * 两边都合格才算真能用。verdict 取最严重的一项。
+ */
+async function envReport() {
+  const display = screen.getPrimaryDisplay();
+  const base = await collectEnvironment(app.getPath('userData'), {
+    scaleFactor: display.scaleFactor,
+    width: display.size.width,
+    height: display.size.height,
+  });
+  const appItems = await collectAppHealth({
+    resourceRoot: resource(),
+    version: app.getVersion(),
+    electron: process.versions.electron ?? '',
+    packaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    userDataPath: app.getPath('userData'),
+    storeReady: store !== null,
+    enabledPlatforms: PLATFORM_IDS.filter((id) => platformMeta(id).enabled),
+    parseWorkbook,
+  });
+  const items = [...appItems, ...base.items];
+  const verdict: 'ok' | 'warn' | 'fail' = items.some((one) => one.status === 'fail')
+    ? 'fail'
+    : items.some((one) => one.status === 'warn')
+      ? 'warn'
+      : 'ok';
+  return { ...base, items, verdict };
+}
+/**
  * 首次安装或版本变化时跑一次环境自检。
  *
  * 静默失败：自检是护栏，不能反过来把启动搞崩。
@@ -251,12 +286,7 @@ async function autoEnvCheck() {
   try {
     const version = app.getVersion();
     if (!shouldAutoCheck(readEnvCheckVersion(), version)) return;
-    const display = screen.getPrimaryDisplay();
-    const report = await collectEnvironment(app.getPath('userData'), {
-      scaleFactor: display.scaleFactor,
-      width: display.size.width,
-      height: display.size.height,
-    });
+    const report = await envReport();
     writeEnvCheckVersion(version);
     if (report.verdict !== 'ok' && window && !window.isDestroyed())
       window.webContents.send('env:notice', report);
@@ -633,14 +663,7 @@ else {
         };
       }, true);
       handler('browser:connection', () => bridgeSetup.start());
-      handler('env:check', () => {
-        const display = screen.getPrimaryDisplay();
-        return collectEnvironment(app.getPath('userData'), {
-          scaleFactor: display.scaleFactor,
-          width: display.size.width,
-          height: display.size.height,
-        });
-      });
+      handler('env:check', () => envReport());
       handler(
         'browser:export-extension',
         async () => {
