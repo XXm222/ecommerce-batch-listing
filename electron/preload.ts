@@ -27,6 +27,12 @@ const api: DesktopApi = {
     ipcRenderer.on('collection:changed', receive);
     return () => ipcRenderer.removeListener('collection:changed', receive);
   },
+  onEnvNotice: (listener) => {
+    const receive = (_event: Electron.IpcRendererEvent, report: Parameters<typeof listener>[0]) =>
+      listener(report);
+    ipcRenderer.on('env:notice', receive);
+    return () => ipcRenderer.removeListener('env:notice', receive);
+  },
   exportProduct: (product) => call('products:export', product),
   exportSavedProducts: (ids) => call('products:export-selection', ids),
   updateState: () => call('updates:state'),

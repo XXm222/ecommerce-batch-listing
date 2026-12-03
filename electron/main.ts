@@ -1,5 +1,5 @@
 import { recordError, writeDiagnostic } from './error-diagnostics';
-import { collectEnvironment } from './env-check';
+import { collectEnvironment, shouldAutoCheck } from './env-check';
 import {
   app,
   BrowserWindow,
@@ -224,6 +224,43 @@ function handler(name: string, fn: (input: any) => any, mutation = false) {
     serial = next.then(() => {});
     return next;
   });
+}
+/** 自动自检只在「每个版本跑一次」，记录放用户数据目录，不污染业务库。 */
+function envCheckRecordPath() {
+  return path.join(app.getPath('userData'), 'env-check.json');
+}
+function readEnvCheckVersion(): string {
+  try {
+    const raw = JSON.parse(fs.readFileSync(envCheckRecordPath(), 'utf8')) as { version?: unknown };
+    return typeof raw?.version === 'string' ? raw.version : '';
+  } catch {
+    return '';
+  }
+}
+function writeEnvCheckVersion(version: string) {
+  try {
+    fs.writeFileSync(envCheckRecordPath(), JSON.stringify({ version, checkedAt: Date.now() }));
+  } catch {}
+}
+/**
+ * 首次安装或版本变化时跑一次环境自检。
+ *
+ * 静默失败：自检是护栏，不能反过来把启动搞崩。
+ */
+async function autoEnvCheck() {
+  try {
+    const version = app.getVersion();
+    if (!shouldAutoCheck(readEnvCheckVersion(), version)) return;
+    const display = screen.getPrimaryDisplay();
+    const report = await collectEnvironment(app.getPath('userData'), {
+      scaleFactor: display.scaleFactor,
+      width: display.size.width,
+      height: display.size.height,
+    });
+    writeEnvCheckVersion(version);
+    if (report.verdict !== 'ok' && window && !window.isDestroyed())
+      window.webContents.send('env:notice', report);
+  } catch {}
 }
 async function createWindow() {
   window = new BrowserWindow({
@@ -1200,6 +1237,8 @@ else {
         ]),
       );
       await createWindow();
+      // 首次安装/版本变化后自动自检：环境不合格先告诉人，别等任务跑一半才失败。
+      setTimeout(() => void autoEnvCheck(), 1500);
       await acknowledgeAutomaticInstall(
         path.join(app.getPath('userData'), 'updates'),
         app.getVersion(),

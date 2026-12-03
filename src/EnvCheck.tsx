@@ -141,3 +141,88 @@ export function EnvCheckCard() {
     </article>
   );
 }
+
+/** 启动自检弹出用：主进程推来的报告直接展示，可重新检测或去修浏览器连接。 */
+export function EnvCheckDialog({
+  report,
+  onClose,
+  onBrowserSetup,
+}: {
+  report: EnvCheckReport;
+  onClose: () => void;
+  onBrowserSetup: () => void;
+}) {
+  const [current, setCurrent] = useState(report);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const run = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      setCurrent(await window.desktop.checkEnvironment());
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : '自检失败，请重试');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const broken = current.items.some((one) => one.status !== 'ok');
+  const browserProblem = current.items.some(
+    (one) => one.key === 'bridge' && one.status !== 'ok',
+  );
+
+  return (
+    <Modal
+      title="这台电脑的运行环境要看一下"
+      subtitle="首次安装和版本更新后会自动检查一次。下面标红的项目会直接导致采集和上架失败。"
+      onClose={onClose}
+      busy={busy}
+      footer={
+        <>
+          <button className="button" onClick={() => void run()} disabled={busy} type="button">
+            <RefreshCw size={14} aria-hidden="true" />
+            {busy ? '检测中…' : '重新检测'}
+          </button>
+          {browserProblem || broken ? (
+            <button className="button" onClick={onBrowserSetup} type="button">
+              修复浏览器连接
+            </button>
+          ) : null}
+          <button
+            className="button"
+            onClick={async () => {
+              await navigator.clipboard.writeText(reportText(current));
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1600);
+            }}
+            type="button"
+          >
+            {copied ? '已复制' : '复制报告'}
+          </button>
+        </>
+      }
+    >
+      {error ? <p className="env-check-error">{error}</p> : null}
+      <ul className="env-check-list">
+        {current.items.map((one) => (
+          <li key={one.key} className={`env-check-item ${one.status}`}>
+            <span className="env-check-mark" aria-hidden="true">
+              {one.status === 'ok' ? <CheckCircle2 size={15} /> : <AlertCircle size={15} />}
+            </span>
+            <div>
+              <p className="env-check-line">
+                <strong>{one.label}</strong>
+                <span className={`env-tag ${one.status}`}>{STATUS_TEXT[one.status]}</span>
+              </p>
+              <p className="quiet-note">{one.detail}</p>
+              {one.hint ? <p className="env-check-hint">{one.hint}</p> : null}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  );
+}

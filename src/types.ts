@@ -492,6 +492,8 @@ export interface DesktopApi {
   probeDouyinVisibleBrand(shopId: string): Promise<DouyinBrandProbeResult>;
   /** 本机运行环境自检：系统版本、缩放、磁盘、浏览器、连接服务。 */
   checkEnvironment(): Promise<EnvCheckReport>;
+  /** 首次安装或版本变化后主进程自动自检，不合格时推一次；返回取消监听。 */
+  onEnvNotice(listener: (report: EnvCheckReport) => void): () => void;
   /** 按后台 schema 导出某个叶子类目的属性清单（只读，不发布不保存）。 */
   douyinAttributeSheet(input: {
     categoryId: string;

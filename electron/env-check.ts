@@ -325,3 +325,17 @@ export async function collectEnvironment(
   };
   return evaluateEnvironment(facts);
 }
+
+
+/**
+ * 是否该在启动时自动跑一遍自检。
+ *
+ * 只在「首次安装」和「版本变化」时跑：每次启动都弹窗会烦人，
+ * 但换了机器/换了版本却不检查，环境问题会拖到任务失败才暴露。
+ */
+export function shouldAutoCheck(storedVersion: string, currentVersion: string): boolean {
+  const stored = String(storedVersion || '').trim();
+  const current = String(currentVersion || '').trim();
+  if (!current) return false;
+  return stored !== current;
+}

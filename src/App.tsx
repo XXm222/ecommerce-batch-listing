@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import type {
   BrowserConnectionStatus,
+  EnvCheckReport,
   Product,
   Shop,
   TaskUpdate,
@@ -37,6 +38,7 @@ import { AgentSettings } from './AgentSettings';
 import { ShopLogin } from './ShopLogin';
 import { BrowserSetup } from './BrowserSetup';
 import { Settings } from './Settings';
+import { EnvCheckDialog } from './EnvCheck';
 import { isTaobaoProduct, lowestPrice, missingSkuImages, problems } from './domain';
 import { preflightNotice } from './product-checks';
 import { DEFAULT_PLATFORM, PLATFORM_ORDER, platformMeta, type PlatformId } from './platforms';
@@ -97,6 +99,7 @@ export default function App() {
   const [savingTemplate, setSavingTemplate] = useState<'blank' | 'example' | null>(null);
   const [templatePlatform, setTemplatePlatform] = useState<PlatformId>(DEFAULT_PLATFORM);
   const [updatesOpen, setUpdatesOpen] = useState(false);
+  const [envNotice, setEnvNotice] = useState<EnvCheckReport | null>(null);
   const [updateState, setUpdateState] = useState<UpdateState | null>(null);
   const [notesSeenVersion, setNotesSeenVersion] = useState(() => {
     try {
@@ -238,6 +241,10 @@ export default function App() {
     restoredProgress.current = true;
     if (progress.active) setProgressOpen(true);
   }, [loading, !!progress.active]);
+  // 主进程在「首次安装 / 版本变化」后自动自检，不合格就直接弹出来，别等任务失败。
+  useEffect(() => {
+    return window.desktop.onEnvNotice((report) => setEnvNotice(report));
+  }, []);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''), 5500);
@@ -968,6 +975,16 @@ export default function App() {
         />
       ) : null}
       {agentSettings ? <AgentSettings onClose={() => setAgentSettings(false)} /> : null}
+      {envNotice ? (
+        <EnvCheckDialog
+          report={envNotice}
+          onClose={() => setEnvNotice(null)}
+          onBrowserSetup={() => {
+            setEnvNotice(null);
+            showBrowserSetup();
+          }}
+        />
+      ) : null}
       {notice ? (
         <div className="toast" role="status">
           <CircleHelp size={16} />
