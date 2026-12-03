@@ -11,7 +11,8 @@ const targetPath = path.join(root, 'resources', 'release-notes.txt');
 if (!existsSync(changelogPath)) throw new Error(`找不到 ${changelogPath}`);
 const changelog = readFileSync(changelogPath, 'utf8');
 const lines = changelog.split(/\r?\n/);
-const start = lines.findIndex((line) => /^## /.test(line));
+// 只认有版本号的二级标题：跳过「## [未发布]」这类占位小节
+const start = lines.findIndex((line) => /^##\s*\[?\d+\.\d+\.\d+/.test(line));
 if (start < 0) throw new Error('CHANGELOG.md 里没有版本小节');
 
 let end = lines.length;
@@ -22,7 +23,11 @@ for (let index = start + 1; index < lines.length; index += 1) {
   }
 }
 
-const heading = lines[start].replace(/^##\s*/, '').trim();
+// 「## [0.3.4] - 2026-12-03」→「0.3.4 - 2026-12-03」，弹窗里不显示方括号
+const heading = lines[start]
+  .replace(/^##\s*/, '')
+  .replace(/^\[([^\]]+)\]/, '$1')
+  .trim();
 const body = lines
   .slice(start + 1, end)
   .join('\n')
