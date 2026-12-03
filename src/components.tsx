@@ -49,6 +49,7 @@ export function Modal({
   busy = false,
   role = 'dialog',
   className = '',
+  open = true,
 }: {
   title: string;
   subtitle?: string;
@@ -59,20 +60,33 @@ export function Modal({
   busy?: boolean;
   role?: 'dialog' | 'alertdialog';
   className?: string;
+  /**
+   * 是否让这个 dialog 处于打开状态。
+   * 同一屏同时 showModal() 两个 dialog 时，后开的那个会独占输入焦点，
+   * 底下那个看起来还在，但里面所有输入框都点不进去 —— 这里统一用 open 控制。
+   */
+  open?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const subtitleId = useId();
   useEffect(() => {
-    const previous = document.activeElement;
     const d = ref.current!;
-    d.showModal();
-    d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
-    return () => {
+    if (!open) {
       if (d.open) d.close();
-      if (previous instanceof HTMLElement && previous.isConnected) previous.focus();
-    };
-  }, []);
+      return;
+    }
+    if (!d.open) d.showModal();
+    d.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+  }, [open]);
+  // 卸载时兜底关掉，避免 body 的 scroll lock 和 inert 状态残留。
+  useEffect(
+    () => () => {
+      const d = ref.current;
+      if (d?.open) d.close();
+    },
+    [],
+  );
   return (
     <dialog
       ref={ref}
@@ -372,6 +386,7 @@ export function Recognition({
       <Modal
         title="编辑商品资料"
         className="product-editor-modal"
+        open={!closing}
         subtitle={`${products.length} 件商品 · ${products.reduce((n, p) => n + p.skus.length, 0)} 个组合${incomplete ? ` · ${incomplete} 件待补充` : missingImageCount ? ` · ${missingImageCount} 个组合未添加规格图` : ' · 本机检查通过'}`}
         wide
         onClose={requestClose}
@@ -1502,7 +1517,7 @@ export function ShopEditor({
   };
   return (
     <>
-      <Modal title={initial ? '编辑店铺' : '添加店铺'} onClose={requestClose} busy={busy}>
+      <Modal title={initial ? '编辑店铺' : '添加店铺'} onClose={requestClose} busy={busy} open={!closing}>
         <form ref={formRef} onSubmit={submit}>
           <div className="modal-body shop-form compact-shop-form">
             <div className="shop-form-platform">
