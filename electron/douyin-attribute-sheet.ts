@@ -61,17 +61,30 @@ export function attributeRowsFromSchema(schema: unknown): DouyinAttributeRow[] {
     const remark = plain(asRecord(additions.tags).remark);
 
     let hint = '';
-    if (options.length) {
+    // 数值+单位的字段也会带一个当前值当 options，所以先判 measure，否则会被误写成「下拉 1 项」。
+    if (options.length && !measures.length) {
       const preview = options.slice(0, 4).join('、');
       hint = `下拉 ${options.length} 项：${preview}${options.length > 4 ? '…' : ''}`;
     } else if (measures.length) {
       const units = measures
         .map((one) => {
           const record = asRecord(one);
-          const unitOptions = asArray(record.unit_options)
-            .map((unit) => text(asRecord(unit).value_name))
+          const modules = asArray(record.value_modules);
+          const fromModules = modules
+            .flatMap((module) => asArray(asRecord(module).unit_options))
+            .map((unit) => {
+              const option = asRecord(unit);
+              return text(option.label) || text(option.value_name);
+            })
             .filter(Boolean);
-          return unitOptions.join('/');
+          const direct = asArray(record.unit_options)
+            .map((unit) => {
+              const option = asRecord(unit);
+              return text(option.label) || text(option.value_name);
+            })
+            .filter(Boolean);
+          const all = [...fromModules, ...direct];
+          return all.length ? all.join('/') : text(record.display_name);
         })
         .filter(Boolean)
         .join('；');
