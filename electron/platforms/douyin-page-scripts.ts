@@ -439,7 +439,31 @@ export const DY_NET_HOOK = `(() => {
     this.addEventListener('load', () => { try { keep(this.__dyUrl, this.responseText || ''); } catch {} });
     return xsend.apply(this, args);
   };
+  // 钩子必须能摘掉：不摘的话页面里的 fetch/XHR 会一直被包着，
+  // 同一标签页后续的任务会重复记录、并且永远无法回到原始实现。
+  window.__dyNetRestore = () => {
+    try { if (window.fetch !== of) window.fetch = of; } catch {}
+    try {
+      XMLHttpRequest.prototype.open = xopen;
+      XMLHttpRequest.prototype.send = xsend;
+    } catch {}
+    window.__dyNetHooked = false;
+    window.__dyNetRestore = undefined;
+  };
   return 'hooked';
+})()`;
+
+/** 摘掉网络钩子，把页面的 fetch/XHR 还原成原始实现（没挂过就什么都不做）。 */
+export const DY_NET_UNHOOK = `(() => {
+  try {
+    if (typeof window.__dyNetRestore === 'function') {
+      window.__dyNetRestore();
+      return 'restored';
+    }
+    return 'no-hook';
+  } catch {
+    return 'restore-failed';
+  }
 })()`;
 
 export const DY_NET_URLS = `(() => {

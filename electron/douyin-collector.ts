@@ -891,7 +891,17 @@ export class DouyinCollector {
       await fs.mkdir(path.dirname(destination), { recursive: true });
       temporary = `${destination}.${randomUUID()}.tmp`;
       await fs.writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
-      await fs.rename(temporary, destination);
+      try {
+        await fs.rename(temporary, destination);
+      } catch (error) {
+        // 目标文件被 Excel/杀软占用时 rename 会失败；必须说清楚，并保证不留半成品（finally 会删临时文件）。
+        const code = (error as NodeJS.ErrnoException).code || '';
+        const reason =
+          code === 'EPERM' || code === 'EACCES' || code === 'EBUSY'
+            ? '目标文件可能正被 Excel 或同步盘占用，关掉它再试'
+            : (error as Error).message;
+        throw Error(`写文件失败：${reason}（临时文件已清理，没有留下半成品）`);
+      }
       temporary = '';
       this.update({
         status: 'done',

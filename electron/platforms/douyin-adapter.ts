@@ -42,6 +42,7 @@ import {
   DY_RUN_CHECK,
   DY_SAVE_DRAFT,
   DY_NET_HOOK,
+  DY_NET_UNHOOK,
   DY_NET_DIAG,
   DY_NET_IDS,
   DY_SET_BY_LABEL,
@@ -214,19 +215,23 @@ export class DouyinAdapter implements PlatformAdapter {
     // （例如 /product/tproduct/material/video/queryMainVideoTaskId?product_id=…），
     // 只在点保存前挂会错过它。
     await bridge.eval(DY_NET_HOOK).catch(() => 'no-hook');
-
-    await context.step('form', async () => this.fillStep1(bridge, p), 'form');
-    await context.step('images', async () => this.fillStep2(bridge, p), 'images');
-    await context.step('basic', async () => this.fillBasic(bridge, p), 'basic');
-    await context.step('skus', async () => this.fillSkus(bridge, p, shop), 'skus');
-    await context.step('services', async () => this.fillServices(bridge, p, shop), 'services');
-    await context.step('pre_save', async () => this.preSaveCheck(bridge), 'pre_save');
-    throw new ExecutionError(
-      'platform_changed',
-      '旧页面模式只提供填写诊断，无法把检查结果绑定到当前店铺、类目和保存事务；已停止在保存前，请切换到 douyin_api schema 模式完成草稿保存。',
-      'restart_form',
-      true,
-    );
+    try {
+      await context.step('form', async () => this.fillStep1(bridge, p), 'form');
+      await context.step('images', async () => this.fillStep2(bridge, p), 'images');
+      await context.step('basic', async () => this.fillBasic(bridge, p), 'basic');
+      await context.step('skus', async () => this.fillSkus(bridge, p, shop), 'skus');
+      await context.step('services', async () => this.fillServices(bridge, p, shop), 'services');
+      await context.step('pre_save', async () => this.preSaveCheck(bridge), 'pre_save');
+      throw new ExecutionError(
+        'platform_changed',
+        '旧页面模式只提供填写诊断，无法把检查结果绑定到当前店铺、类目和保存事务；已停止在保存前，请切换到 douyin_api schema 模式完成草稿保存。',
+        'restart_form',
+        true,
+      );
+    } finally {
+      // 钩子必须摘掉：这条路径无论成功、报错还是被取消，都不能把页面的 fetch/XHR 留在被包状态。
+      await bridge.eval(DY_NET_UNHOOK).catch(() => 'no-hook');
+    }
     // 读回不能把任务挂死：抖店商品列表是微前端，导航/轮询都可能卡住。
     // 45 秒还没结果就以「保存成功弹窗」收尾，编号留给人工在草稿箱核对。
     let readbackTimedOut = false;
