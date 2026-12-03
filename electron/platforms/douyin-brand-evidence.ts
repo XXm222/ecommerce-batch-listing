@@ -1,6 +1,11 @@
 /**
  * 品牌候选采集的离线证据校验。
  *
+ * ⚠ 未接线：本模块目前没有生产调用方（只有 tests/douyin-brand-evidence.test.cjs）。
+ * 真正生效的品牌门在 douyin-api-draft.ts 的 resolveBrand（候选为空/多候选一律停手），
+ * 以及 profile 的 attributes.brandValueId 显式兜底。此处保持「永不写 profile」的保守语义，
+ * 接进主流程前必须先在真实 3C 店铺拿到可验证的品牌业务 ID。
+ *
  * 这层不读取页面、不请求平台、不写入 profile，更不会把 DOM 属性或名称猜成业务 ID。
  * 即使结构完整，当前 profile 契约也没有品牌 ID 映射字段，因此永远不会允许写入 profile。
  */
