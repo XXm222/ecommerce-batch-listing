@@ -224,6 +224,26 @@ type Detail = Record<string, unknown> & {
 /** 每个商品最多下载几张图：主图 + 详情图，够看就行，别把磁盘塞满。 */
 const IMAGE_LIMIT = 12;
 const IMAGE_MAX_BYTES = 12 * 1024 * 1024;
+const IMAGE_TIMEOUT_MS = 20_000;
+const IMAGE_REDIRECT_LIMIT = 3;
+
+/** 只允许这几家图床：详情里的图片地址来自后台接口，不能让它带着主进程去访问别的地方。 */
+export const IMAGE_HOSTS = ['ecombdimg.com', 'douyinpic.com', 'byteimg.com', 'pddpic.com'];
+
+/** 图片地址校验：必须 https、必须落在允许的图床域名（含子域）。 */
+export function isAllowedImageUrl(value: unknown): boolean {
+  const url = imageUrlOf(value);
+  if (!url) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'https:') return false;
+  const host = parsed.hostname.toLowerCase();
+  return IMAGE_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
+}
 
 /** 从 URL / Content-Type 判断图片后缀，避免把 webp 存成 .jpg 打不开。 */
 export function imageExtension(url: string, contentType = '') {
@@ -569,20 +589,68 @@ export class DouyinCollector {
       this.shop = undefined;
     }
   }
+  /**
+   * 真正把图拉下来：只认白名单域名、自己跟重定向（每一跳都重新校验）、
+   * 边读边算字节数，超过上限立刻中断，别让一个坏地址把内存吃满。
+   */
+  private async downloadImage(target: string): Promise<Buffer | null> {
+    const parent = this.controller;
+    let current = target;
+    for (let hop = 0; hop <= IMAGE_REDIRECT_LIMIT; hop++) {
+      if (!isAllowedImageUrl(current)) return null;
+      const local = new AbortController();
+      const timer = setTimeout(() => local.abort(), IMAGE_TIMEOUT_MS);
+      const relay = () => local.abort();
+      parent?.signal.addEventListener('abort', relay, { once: true });
+      try {
+        const res = await fetch(current, {
+          redirect: 'manual',
+          signal: local.signal,
+          headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
+        });
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get('location') || '';
+          if (!location) return null;
+          current = new URL(location, current).toString();
+          continue;
+        }
+        if (!res.ok) return null;
+        const type = (res.headers.get('content-type') || '').toLowerCase();
+        if (type && !type.startsWith('image/')) return null;
+        const declared = Number(res.headers.get('content-length') || 0);
+        if (declared && declared > IMAGE_MAX_BYTES) return null;
+        const reader = res.body?.getReader();
+        if (!reader) return null;
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value) continue;
+          size += value.byteLength;
+          if (size > IMAGE_MAX_BYTES) {
+            await reader.cancel().catch(() => undefined);
+            return null;
+          }
+          chunks.push(Buffer.from(value));
+        }
+        return size ? Buffer.concat(chunks) : null;
+      } finally {
+        clearTimeout(timer);
+        parent?.signal.removeEventListener('abort', relay);
+      }
+    }
+    return null;
+  }
   /** 下载一张图并登记成可嵌进 Excel 的素材；失败返回 null，不毁整次导出。 */
   private async fetchAsset(url: string, name: string): Promise<Asset | null> {
     try {
-      const extension = imageExtension(url, '');
+      const target = imageUrlOf(url);
+      if (!isAllowedImageUrl(target)) return null;
+      const extension = imageExtension(target, '');
       if (extension !== 'png' && extension !== 'jpg') return null;
-      const res = await fetch(url, {
-        signal: this.controller?.signal,
-        headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
-      });
-      if (!res.ok) return null;
-      const declared = Number(res.headers.get('content-length') || 0);
-      if (declared && declared > IMAGE_MAX_BYTES) return null;
-      const bytes = Buffer.from(await res.arrayBuffer());
-      if (!bytes.length || bytes.length > IMAGE_MAX_BYTES) return null;
+      const bytes = await this.downloadImage(target);
+      if (!bytes || bytes.length > IMAGE_MAX_BYTES) return null;
       const id = createHash('sha256').update(bytes).digest('hex');
       await fs.mkdir(this.cacheDirectory, { recursive: true });
       const file = path.join(this.cacheDirectory, id);
@@ -595,7 +663,7 @@ export class DouyinCollector {
       return {
         id,
         name,
-        url,
+        url: target,
         bytes: bytes.length,
         width: size.width ?? 0,
         height: size.height ?? 0,

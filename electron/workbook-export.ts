@@ -177,7 +177,8 @@ export async function exportProductWorkbook(p: Product, template: string, assets
   const sourceRow = rows[0].find(
     (r) => content(array(r.c).find((c) => c['@r'] === `A${r['@r']}`)).trim() === '采集来源',
   );
-  if (!taobao && p.source.startsWith('拼多多采集：')) {
+  // 采集来源不再只认拼多多：抖店、淘宝采集来的资料也写这一行（淘宝模板没这行，所以仍然跳过）。
+  if (!taobao && p.source) {
     const rowNumber = sourceRow
       ? Number(sourceRow['@r'])
       : // 模板里没有「采集来源」这一行就补在最末行之后（也要让开刚占用的属性行），

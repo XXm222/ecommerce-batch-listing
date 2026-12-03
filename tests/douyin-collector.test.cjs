@@ -132,3 +132,16 @@ test('多规格只认自己那条规格的轮辋，绝不回退标题', () => {
   assert.equal(rimForSku('普通花纹', '玲珑轮胎 225/45R17', false), '17英寸');
   assert.equal(rimForSku('', '', true), '');
 });
+
+test('只允许从已知图床下载，且必须 https', () => {
+  const { isAllowedImageUrl } = require('../dist-electron/electron/douyin-collector.js');
+  assert.equal(isAllowedImageUrl('https://p3-aio.ecombdimg.com/obj/a.jpg'), true);
+  assert.equal(isAllowedImageUrl('//p9-aio.ecombdimg.com/obj/a.jpg'), true);
+  assert.equal(isAllowedImageUrl('https://img.pddpic.com/a.png'), true);
+  assert.equal(isAllowedImageUrl('http://p3-aio.ecombdimg.com/obj/a.jpg'), false);
+  assert.equal(isAllowedImageUrl('https://p3-aio.ecombdimg.com.evil.com/a.jpg'), false);
+  assert.equal(isAllowedImageUrl('https://127.0.0.1/a.jpg'), false);
+  assert.equal(isAllowedImageUrl('file:///C:/a.jpg'), false);
+  assert.equal(isAllowedImageUrl('data:image/png;base64,AAAA'), false);
+  assert.equal(isAllowedImageUrl(''), false);
+});

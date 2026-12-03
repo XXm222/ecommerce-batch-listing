@@ -52,6 +52,8 @@ export type DouyinAsyncCheckCollectedObservation = {
 };
 
 export type DouyinAsyncCheckCollectorResult =
+  // 注意：`collected` 只表示「这条响应形状收集成功」，**不代表站点校验通过**。
+  // 通过/失败要交给 judgeDouyinAsyncCheckEvidence 判定，别拿这个状态去放行保存。
   | { status: 'collected'; observation: DouyinAsyncCheckCollectedObservation }
   | { status: 'unavailable'; reasonCodes: string[]; reason: string };
 
