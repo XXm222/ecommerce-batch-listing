@@ -24,6 +24,7 @@ import {
   resolveShopName,
   isStructuredProduct,
   missingSkuImages,
+  shopNeedsPassword,
 } from './domain';
 import { accountKey, accountKind, normalizePddAccount } from './shop-account';
 import { rimDiameterLabel } from './pdd-rim';
@@ -1445,6 +1446,8 @@ export function ShopEditor({
     plain: '',
   }[kind];
   const accountHint = [normalizeNotice, kindNotice].filter(Boolean).join(' · ');
+  // 抖店用手机号时只能短信验证码登录，后台也是按 sms 存的，这里就别再要密码了。
+  const douyinSms = !shopNeedsPassword(chosenPlatform, account);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -1455,7 +1458,9 @@ export function ShopEditor({
         ...form,
         name,
         account,
+        password: douyinSms ? '' : form.password,
         platform: chosenPlatform,
+        ...(chosenPlatform === 'douyin' ? { loginMode: douyinSms ? 'sms' : 'password' } : {}),
       });
       setForm((f) => ({ ...f, password: '' }));
       // 服务端会把账号归一化，回查必须按归一化键，不能拿原文比。
@@ -1540,18 +1545,24 @@ export function ShopEditor({
                   onChange={(e) => setForm((f) => ({ ...f, account: e.target.value }))}
                 />
               </label>
-              <label>
-                登录密码
-                <input
-                  value={form.password}
-                  type="password"
-                  required={!initial || initial.account !== form.account}
-                  maxLength={256}
-                  autoComplete="new-password"
-                  placeholder={initial ? '留空保留已保存密码' : '填写该账号的登录密码'}
-                  onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                />
-              </label>
+              {douyinSms ? (
+                <p className="quiet-note" id="douyin-sms-note">
+                  手机号登录用短信验证码，不用密码：执行时会打开浏览器，点「发送验证码」后由你输入验证码。
+                </p>
+              ) : (
+                <label>
+                  登录密码
+                  <input
+                    value={form.password}
+                    type="password"
+                    required={!initial || initial.account !== form.account}
+                    maxLength={256}
+                    autoComplete="new-password"
+                    placeholder={initial ? '留空保留已保存密码' : '填写该账号的登录密码'}
+                    onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                  />
+                </label>
+              )}
             </fieldset>
             {accountHint || !initial ? (
               <p className="quiet-note" id="account-format">
@@ -1565,11 +1576,13 @@ export function ShopEditor({
               </p>
             ) : null}
             <p className="quiet-note">
-              {encryptionAvailable
+              {douyinSms
+                ? '本机不保存这个账号的密码；登录状态靠浏览器里的抖店后台。'
+                : encryptionAvailable
                 ? initial
                   ? '密码由系统加密保存；留空保留原密码，更换账号需重填。'
                   : '密码由系统加密保存在本机，列表中不会显示。'
-                : '系统加密服务不可用，暂时无法保存新密码。'}
+                    : '系统加密服务不可用，暂时无法保存新密码。'}
             </p>
           </div>
           <footer className="modal-foot">
@@ -1728,7 +1741,7 @@ export function ShopPicker({
               })}
             </div>
           ) : (
-            <p>点击“添加店铺”保存账号密码，完成后会回到这里并选中新店铺。</p>
+            <p>点击“添加店铺”保存账号（抖店手机号用短信验证码，不用密码），完成后会回到这里并选中新店铺。</p>
           )}
           <div className="connection-note">
             <AlertCircle size={16} />

@@ -447,6 +447,15 @@ export function productChanges(before: Product, after: Product) {
   }
   return changes;
 }
+/**
+ * 添加店铺时要不要填密码。
+ * 抖店手机号只能短信验证码登录（后台按 sms 存），邮箱才走密码；其它平台都要密码。
+ */
+export function shopNeedsPassword(platform: string, account: string): boolean {
+  if (platform !== 'douyin') return true;
+  return /@/.test(String(account || '').trim());
+}
+
 export function shopNameFromAccount(account: string): string {
   const text = account.trim();
   const index = text.search(/[:：]/);
