@@ -656,9 +656,30 @@ export type DouyinSaveRecoveryOptions = {
   readbackDelayMs?: number;
 };
 
+/**
+ * 严格数字解析：只接受「123」「123.45」「1,234.50」「¥123.45」这种。
+ * 负号、字母、单位、多个小数点一律抛错——以前用 replace(/[^\d.]/g,'') 会把
+ * 「-12」洗成「12」、「1abc2」洗成「12」，错得神不知鬼不觉。
+ * 空串返回 NaN，交给调用方决定「留空」还是「报错」。
+ */
+export function parseDouyinQuantity(raw: unknown, what: string): number {
+  const text = String(raw ?? '').trim();
+  if (!text) return NaN;
+  const cleaned = text.replace(/[¥￥$,\s]/g, '');
+  if (!/^\d+(?:\.\d+)?$/.test(cleaned))
+    throw new ExecutionError(
+      'invalid_product',
+      `${what}「${text}」不合法：只能填数字（可带小数），不要带负号、字母或单位`,
+      'edit_product',
+    );
+  return Number(cleaned);
+}
+
 export class DouyinApiDraft {
   /** 配置必须按 Shop.id 隔离：同一进程执行不同店铺时绝不复用上一家店的 profile。 */
   private profileCache = new Map<string, { profile: DouyinProfile; sources: string[] }>();
+  /** 最近一次组包时被跳过的类目属性（标签名），用来在任务里说清楚「填了但没用上」。 */
+  private lastSkippedAttributes: string[] = [];
   private profileSources: string[] = [];
   private shopIdCache = '';
 
@@ -1537,14 +1558,20 @@ export class DouyinApiDraft {
 
   private priceOf(sku: Product['skus'][number], cfg: DouyinProfile): string {
     const raw = cfg.sku.priceSource === 'group' ? sku.group : sku.single;
-    const n = Number(String(raw ?? '').replace(/[^\d.]/g, ''));
+    const n = parseDouyinQuantity(raw, '价格');
     if (!Number.isFinite(n) || n <= 0) return '0';
     return n.toFixed(cfg.sku.priceDecimals);
   }
 
   private stockOf(sku: Product['skus'][number], cfg: DouyinProfile, title: string): number {
-    const n = Number(String(sku.stock ?? '').replace(/[^\d.-]/g, ''));
-    const stock = Number.isFinite(n) ? n : cfg.sku.defaultStock;
+    const parsed = parseDouyinQuantity(sku.stock, '库存');
+    const stock = Number.isFinite(parsed) ? parsed : cfg.sku.defaultStock;
+    if (!Number.isInteger(stock))
+      throw new ExecutionError(
+        'invalid_product',
+        `「${title}」的库存必须是整数，当前填的是「${String(sku.stock ?? '')}」`,
+        'edit_product',
+      );
     if (stock <= 0 && !cfg.sku.zeroStockAllowed)
       throw new ExecutionError(
         'invalid_product',
@@ -1704,11 +1731,32 @@ export class DouyinApiDraft {
     for (const [label, value] of Object.entries(p.attributes || {})) {
       if (ignored.has(label)) continue;
       const byName = (it: DyField) => String(it.property_name || it.label || '');
-      const item =
-        items.find((it) => byName(it) === label) ||
-        (cfg.attributes.match === 'contains'
-          ? items.find((it) => byName(it).includes(label))
-          : undefined);
+      // 先精确、再包含，两步都必须唯一：同名字段/包含多个字段时停手，
+      // 不能默默写进第一个（写错属性比不写更难发现）。
+      const exact = items.filter((it) => byName(it) === label);
+      if (exact.length > 1)
+        throw new ExecutionError(
+          'invalid_product',
+          `类目属性「${label}」在后台有 ${exact.length} 个同名字段（${exact
+            .slice(0, 5)
+            .map((it) => propIdOf(it))
+            .join('、')}），无法确定写哪个，请在后台确认后改成唯一名称`,
+          'edit_product',
+        );
+      let item: DyField | undefined = exact[0];
+      if (!item && cfg.attributes.match === 'contains') {
+        const loose = items.filter((it) => byName(it).includes(label));
+        if (loose.length > 1)
+          throw new ExecutionError(
+            'invalid_product',
+            `类目属性「${label}」模糊匹配到 ${loose.length} 个字段（${loose
+              .slice(0, 5)
+              .map(byName)
+              .join('、')}），请写完整名称`,
+            'edit_product',
+          );
+        item = loose[0];
+      }
       if (!item) {
         // 模板是所有类目通用的，会出现「属性名不属于当前类目」的行（如泡脚桶遗留的材质）。
         // 这类不算错误：跳过并记一行日志，免得整批失败；但值填错（属性存在、值不在选项里）仍然报错。
@@ -1771,6 +1819,7 @@ export class DouyinApiDraft {
         console.warn(`[douyin] 当前类目没有「品牌」属性，品牌「${brandText}」未写入`);
     }
     model.category_properties = unified(props);
+    this.lastSkippedAttributes = missed.slice();
     if (missed.length)
       console.warn(
         `[douyin] 当前类目没有这些属性，已跳过：${missed.join('、')}（写了值但类目不需要）`,
@@ -2170,6 +2219,15 @@ export class DouyinApiDraft {
         storeInstallation: installation,
       }),
     );
+
+    // 填了但当前类目没有的属性，必须让用户看见：以前只写控制台，页面上一片绿。
+    if (this.lastSkippedAttributes.length)
+      context.patch(
+        {},
+        `已跳过 ${this.lastSkippedAttributes.length} 个当前类目没有的属性：${this.lastSkippedAttributes
+          .slice(0, 8)
+          .join('、')}${this.lastSkippedAttributes.length > 8 ? ' …' : ''}（模板里那些行不属于这个类目，不是填错）`,
+      );
 
     // site 模式：手工 POST 一定被 110102164 拦（「疑似非官方途径」），
     // 所以把值写进站点自己的表单节点，再让站点自己调 publishStore.saveGoods()，
