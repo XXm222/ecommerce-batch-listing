@@ -1052,7 +1052,10 @@ else {
           if (!input || typeof input.id !== 'string' || !['relogin', 'check'].includes(input.mode))
             throw new Error('登录参数不正确');
           const shop = store.all<Shop>('shops').find((s) => s.id === input.id);
-          if (!shop?.credentialsSaved) throw new Error('请先保存店铺账号密码');
+          // 抖店手机号走短信验证码：密码本来就不存，登录态靠浏览器，不能被「未保存密码」挡住。
+          const loginPlatform = shop ? normalizePlatform(shop.platform) : 'pdd';
+          const smsLogin = loginPlatform === 'douyin' && shop?.loginMode === 'sms';
+          if (!shop?.credentialsSaved && !smsLogin) throw new Error('请先保存店铺账号密码');
           requireEnabledPlatform(shop.platform);
           if (input.mode === 'check' && lastLoginShopId !== shop.id)
             throw new Error('请先开始该店铺的重新登录');

@@ -1,4 +1,4 @@
-﻿import type { Asset, ImageTarget, Product, Sku } from './types';
+import type { Asset, ImageTarget, Product, Sku } from './types';
 import { RIM_OPTIONS } from './pdd-rim';
 import type { PlatformId } from './platforms';
 export const uid = () => crypto.randomUUID();
@@ -454,6 +454,20 @@ export function productChanges(before: Product, after: Product) {
 export function shopNeedsPassword(platform: string, account: string): boolean {
   if (platform !== 'douyin') return true;
   return /@/.test(String(account || '').trim());
+}
+
+/**
+ * 这家店能不能在没有「已保存密码」的情况下直接登录与核对。
+ * 抖店手机号走短信验证码：密码本来就不该存，登录态完全靠浏览器，所以不该被「待补充密码」挡住。
+ */
+export function shopCanLoginWithoutPassword(
+  platform: string,
+  account: string,
+  loginMode?: string,
+): boolean {
+  if (platform !== 'douyin') return false;
+  if (loginMode === 'password') return false;
+  return !/@/.test(String(account || '').trim());
 }
 
 export function shopNameFromAccount(account: string): string {

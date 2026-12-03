@@ -24,6 +24,7 @@ import {
   resolveShopName,
   isStructuredProduct,
   missingSkuImages,
+  shopCanLoginWithoutPassword,
   shopNeedsPassword,
 } from './domain';
 import { accountKey, accountKind, normalizePddAccount } from './shop-account';
@@ -1240,7 +1241,13 @@ export function ShopManagement({
             <div className="button-group">
               <button
                 className="button"
-                disabled={!current?.credentialsSaved || disabled || !meta.enabled}
+                disabled={
+                  !current ||
+                  disabled ||
+                  !meta.enabled ||
+                  (!current.credentialsSaved &&
+                    !shopCanLoginWithoutPassword(String(current.platform || ''), current.account, current.loginMode))
+                }
                 onClick={() => current && onLogin(current)}
               >
                 <LogIn size={15} />
@@ -1333,7 +1340,11 @@ export function ShopManagement({
                       <td>
                         <span className="saved-credential">
                           <ShieldCheck size={13} />
-                          {shop.credentialsSaved ? '密码已保存' : '待补充密码'}
+                          {shop.credentialsSaved
+                            ? '密码已保存'
+                            : shopCanLoginWithoutPassword(String(shop.platform || ''), shop.account, shop.loginMode)
+                              ? '短信登录 · 靠浏览器登录态'
+                              : '待补充密码'}
                         </span>
                       </td>
                       <td className="align-right">
