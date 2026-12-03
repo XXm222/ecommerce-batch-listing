@@ -1,4 +1,4 @@
-﻿import fs from 'node:fs';
+import fs from 'node:fs';
 import path from 'node:path';
 import type { BrowserBridge } from '../browser-bridge';
 import type { ExecutionContext } from '../execution';
@@ -56,6 +56,44 @@ export interface DyCategory {
 
 export const dyCatId = (c: DyCategory): string => String(c.id ?? c.category_id ?? '');
 export const dyCatName = (c: DyCategory): string => String(c.name ?? c.category_name ?? '');
+/**
+ * 多值属性的文本拆成单个值：导出时用「、」拼接（见 attributesFromSchema），
+ * 这里允许中英文逗号一起兼容，方便运营手改。
+ */
+export function splitAttributeValues(text: string): string[] {
+  return String(text || '')
+    .split(/[、,，]/)
+    .map((one) => one.trim())
+    .filter(Boolean);
+}
+/**
+ * 单个属性值 → 后台选项：先精确，再按去单位/全角归一，最后按纯数字唯一命中。
+ * 后台选项常带单位（如 45 对应「45%」），所以三步都不能少。
+ */
+export function matchAttributeOption(
+  opts: { value_id: string | number; value_name: string }[],
+  text: string,
+): { value_id: string | number; value_name: string } | undefined {
+  const raw = String(text ?? '');
+  const norm = (s: string) =>
+    String(s)
+      .replace(/[\s\u3000%％．。]/g, '')
+      .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+      .toLowerCase();
+  const want = norm(raw);
+  const nameOf = (o: unknown) =>
+    String((o as { value_name?: unknown; option_name?: unknown })?.value_name ?? (o as { option_name?: unknown })?.option_name ?? '');
+  return (
+    opts.find((o) => nameOf(o) === raw) ||
+    opts.find((o) => norm(nameOf(o)) === want) ||
+    (() => {
+      const n = Number(raw.replace(/[^\d.]/g, ''));
+      if (!Number.isFinite(n) || n <= 0) return undefined;
+      const same = opts.filter((o) => Number(nameOf(o).replace(/[^\d.]/g, '')) === n);
+      return same.length === 1 ? same[0] : undefined;
+    })()
+  );
+}
 export interface DyTemplate {
   template_id: string;
   template_name: string;
@@ -1740,12 +1778,6 @@ export class DouyinApiDraft {
     const ignored = new Set(cfg.attributes.ignoreLabels);
     const props: Record<string, { value_id: string; value_name: string }[]> = {};
     const missed: string[] = [];
-    // 后台选项常带单位（如 45 对应「45%」），先精确匹配，再按去单位/全角归一匹配，最后按数值唯一命中
-    const normOpt = (s: string) =>
-      String(s)
-        .replace(/[\s\u3000%％．。]/g, '')
-        .replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
-        .toLowerCase();
     const propIdOf = (item: DyField) =>
       String(item.property_id || (item as Record<string, unknown>).id || '');
     for (const [label, value] of Object.entries(p.attributes || {})) {
@@ -1793,16 +1825,8 @@ export class DouyinApiDraft {
           'edit_product',
         );
       const opts = (item.options || []) as { value_id: string | number; value_name: string }[];
-      const want = normOpt(String(value));
-      const hit =
-        opts.find((o) => this.optName(o) === String(value)) ||
-        opts.find((o) => normOpt(this.optName(o)) === want) ||
-        (() => {
-          const n = Number(String(value).replace(/[^\d.]/g, ''));
-          if (!Number.isFinite(n) || n <= 0) return undefined;
-          const same = opts.filter((o) => Number(this.optName(o).replace(/[^\d.]/g, '')) === n);
-          return same.length === 1 ? same[0] : undefined;
-        })();
+      // 单个值 → 后台选项：先精确，再归一化，再纯数字近似（型号 215/55R17 这种）。
+      const pick = (text: string) => matchAttributeOption(opts, text);
       // 有些属性后台只给一个「商家自定义」选项，意思就是这段文字由商家自己写
       // （3C证书编号、胎面宽度、生产企业名称这类），不能按选项名匹配，直接走文本路径。
       const uiType = String(
@@ -1811,10 +1835,26 @@ export class DouyinApiDraft {
       );
       const onlyCustom =
         (opts.length === 1 && /自定义/.test(this.optName(opts[0]))) || uiType === 'text';
+      const rawValue = String(value).trim();
+      // 多选属性（适配车型、适用型号这类）导出时用「、」拼在一起，这里拆开逐个解析；
+      // 有一个解析不出来就整条报错，绝不只写进去一部分。
+      const parts = splitAttributeValues(rawValue);
+      const picked = parts.map((part) => ({ part, hit: pick(part) }));
+      if (!onlyCustom && picked.length > 1 && picked.every((one) => one.hit)) {
+        props[propId] = picked.map((one) => ({
+          value_id: this.optId(one.hit!),
+          value_name: this.optName(one.hit!),
+        }));
+        continue;
+      }
+      const hit = pick(rawValue);
       if (!hit && opts.length && !onlyCustom)
         throw new ExecutionError(
           'invalid_product',
-          `类目属性「${label}」的值「${value}」不在后台选项里。可填：${opts
+          `类目属性「${label}」的值「${picked
+            .filter((one) => !one.hit)
+            .map((one) => one.part)
+            .join('、')}」不在后台选项里。可填：${opts
             .slice(0, 12)
             .map((o) => this.optName(o))
             .join('、')}${opts.length > 12 ? ` …（共 ${opts.length} 个）` : ''}`,
@@ -1823,7 +1863,7 @@ export class DouyinApiDraft {
       props[propId] = [
         hit
           ? { value_id: this.optId(hit), value_name: this.optName(hit) }
-          : { value_id: cfg.attributes.textValueId, value_name: String(value) },
+          : { value_id: cfg.attributes.textValueId, value_name: rawValue },
       ];
     }
     // 品牌在抖店不是独立节点，而是类目属性里的「品牌」项（要写 value_id，只写名字不算选中）。
@@ -2157,20 +2197,40 @@ export class DouyinApiDraft {
             list.find((x) => String(x.template_name).trim() === wantName) ||
             list.find((x) => String(x.template_name).includes(wantName)) ||
             list.find((x) => wantName.includes(String(x.template_name).trim()));
-          if (!template)
-            throw new ExecutionError(
-              'invalid_product',
-              `当前店铺没有名为「${wantName}」的到店安装模板，可选：${list.map((x) => x.template_name).join('、') || '（空）'}`,
-              'edit_product',
-            );
+          if (!template) {
+            // 每个店铺的到店安装模板是各自申请的（A 店「汽车堂」、B 店「车猪猪」），
+            // 导出的 Excel 带的是来源店的名字，换店导入必然对不上。
+            if (cfg.services.missingTemplate === 'first' && list[0]) {
+              template = list[0];
+              context.patch(
+                {},
+                `到店安装：本店没有「${wantName}」，已改用本店第一个模板「${template.template_name}」`,
+              );
+            } else
+              throw new ExecutionError(
+                'invalid_product',
+                `当前店铺没有名为「${wantName}」的到店安装模板，可选：${list.map((x) => x.template_name).join('、') || '（空）'}。` +
+                  '（换店铺搬商品时模板名会不同；可把 profile 的 services.missingTemplate 设为 first 自动改用本店第一个模板）',
+                'edit_product',
+              );
+          }
         } else if (wantId) {
           template = list.find((x) => String(x.template_id) === wantId);
-          if (!template)
-            throw new ExecutionError(
-              'invalid_product',
-              `当前店铺没有模板 id ${wantId}，可选：${list.map((x) => `${x.template_name}`).join('、') || '（空）'}`,
-              'edit_product',
-            );
+          if (!template) {
+            // 模板 id 是店铺维度的：A 店导出的 id 在 B 店不存在，处理方式与名字对不上一致。
+            if (cfg.services.missingTemplate === 'first' && list[0]) {
+              template = list[0];
+              context.patch(
+                {},
+                `到店安装：本店没有模板 id ${wantId}，已改用本店第一个模板「${template.template_name}」`,
+              );
+            } else
+              throw new ExecutionError(
+                'invalid_product',
+                `当前店铺没有模板 id ${wantId}，可选：${list.map((x) => `${x.template_name}`).join('、') || '（空）'}`,
+                'edit_product',
+              );
+          }
         } else if (cfg.services.defaultTemplate === 'first') {
           template = list[0];
         }

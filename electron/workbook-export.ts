@@ -245,6 +245,14 @@ export async function exportProductWorkbook(p: Product, template: string, assets
     for (let col = 0; col < 12; col++)
       if (labelOf(skuHeader, col).startsWith('轮辋直径')) rimColumn = col;
   for (const [i, s] of p.skus.entries()) {
+    // 模板只有两组「规格名/规格值」，第三个维度写不进表格。以前是静默截断，
+    // 导回软件后规格就少一个维度、跟后台对不上，所以这里直接拒绝并说明怎么处理。
+    if ((s.options?.length || 0) > 2)
+      throw Error(
+        `规格「${s.spec}」有 ${s.options!.length} 个维度（${s.options!
+          .map((o) => o.name)
+          .join('、')}），Excel 模板只放得下 2 个维度，导回会丢维度。请把多余维度并进规格值（如「175/60R15 16寸」）再导出`,
+      );
     const values = [
       s.options?.[0]?.name || '',
       s.options?.[0]?.value || '',

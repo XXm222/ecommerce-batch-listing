@@ -152,6 +152,14 @@ export interface DouyinProfile {
     templateId: string;
     /** 固定模板名（页面上能看见的名字，如「汽车堂到店安装」；优先于 templateId） */
     templateName: string;
+    /**
+     * Excel 里写的模板名在本店不存在时怎么办：
+     *   fail  = 直接报错，列出本店可用模板名
+     *   first = 改用本店第一个模板，并在进度里写明「本店没有 X，已改用 Y」
+     * 换店铺搬商品（A 店导出、B 店导入）时各店模板名不同，默认走 first，
+     * 但替换动作一定会写在进度里，不会静默换服务。
+     */
+    missingTemplate: 'fail' | 'first';
     /** SKU 属性兜底：first = 取每个属性第一个选项，none = 必须配置 */
     skuPropFallback: 'first' | 'none';
     /** 指定 SKU 属性值，key 是服务端 prop_id */
@@ -348,6 +356,7 @@ export const DOUYIN_PROFILE_DEFAULTS: DouyinProfile = {
     defaultTemplate: 'first',
     templateId: '',
     templateName: '',
+    missingTemplate: 'first',
     skuPropFallback: 'first',
     skuProps: {},
     // 乘用车轮胎尺寸：按每条 SKU 的轮网直径自动分四档（站点只接受这四个值名）
@@ -600,6 +609,8 @@ export function validateProfile(
   if (!p.services.privilegeCode) errors.push('services.privilegeCode 为空');
   if (!['first', 'none'].includes(p.services.defaultTemplate))
     errors.push('services.defaultTemplate 只能是 first / none');
+  if (!['first', 'fail'].includes(p.services.missingTemplate))
+    errors.push('services.missingTemplate 只能是 first / fail');
   if (p.services.defaultTemplate === 'none' && !p.services.templateId && !p.services.templateName)
     errors.push(
       'services.defaultTemplate=none 时必须配置 services.templateName（页面上的模板名）或 templateId',

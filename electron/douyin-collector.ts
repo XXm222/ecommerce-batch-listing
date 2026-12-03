@@ -231,6 +231,8 @@ type Detail = Record<string, unknown> & {
   category_detail?: Record<string, unknown>;
   spec_prices?: { stock_num?: number; price?: number; code?: string; spec_detail_ids?: string[] }[];
   spec_detail?: { specs?: { name?: string; values?: { id?: string | number; name?: string }[] }[] };
+  /** 商品权益：到店安装在 privilege#store_installation 里（selected + option_id） */
+  privilege_service?: Record<string, unknown>;
 };
 
 /** 每个商品最多下载几张图：主图 + 详情图，够看就行，别把磁盘塞满。 */
@@ -767,7 +769,20 @@ export class DouyinCollector {
     product.category = categoryPath;
     product.brand = String(detail.brand_name || '');
     product.attributes = await this.readAttributes(productId);
-    product.reference = cents(detail.discount_price ?? 0);
+    // 模板「参考价（元）」对抖店就是后台看的划线价/市场价（market_price），
+    // 不是实际售价；写成售价会和页面对不上。
+    product.reference = cents(detail.market_price ?? detail.discount_price ?? 0);
+    // 到店安装：后台存在 privilege_service 里，导出时把模板 option_id 写回
+    // 「到店安装模板」那一格（导入端见到纯数字会当 templateId 用），同一家店可以原样还原；
+    // 换店铺导入时各店模板不同，会走 services.missingTemplate 的兜底并在进度里写明。
+    const privilege = (detail.privilege_service || {}) as Record<string, unknown>;
+    const store = (privilege['privilege#store_installation'] || {}) as {
+      selected?: boolean;
+      option_id?: string | number;
+    };
+    const optionId = String(store.option_id ?? '').trim();
+    if (store.selected !== false && /^\d{6,}$/.test(optionId))
+      product.install = { delivery: 'store', template: optionId };
     // 主图排第一，其余取 pic；抖店模板 轮播图 5 格、详情图 20 格，多出来的按模板上限截断。
     const gallery = (detail.pic || [])
       .map((p) => imageUrlOf(p?.url))
