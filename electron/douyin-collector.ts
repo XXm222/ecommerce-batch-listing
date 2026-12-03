@@ -3,7 +3,7 @@ import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import JSZip from 'jszip';
 import { imageSize } from 'image-size';
-import type { Asset, CollectionState, Product, Shop, ShopGoods } from '../src/types';
+import type { Asset, CollectionState, Product, ProductAttribute, Shop, ShopGoods } from '../src/types';
 import { newProduct } from '../src/domain';
 import { exportProductWorkbook } from './workbook-export';
 import { BrowserBridge } from './browser-bridge';
@@ -64,6 +64,18 @@ export function salePageNumber() {
 /** 后台商品详情：一次拿全标题、价格、库存、类目、图片、规格与编码。 */
 export function previewDetail(productId: string) {
   return fetch(`/product/tproduct/previewDetail?product_id=${productId}`, { credentials: 'include' })
+    .then((res) => res.json())
+    .then((json) => JSON.stringify(json?.data || null))
+    .catch(() => 'null');
+}
+
+/**
+ * 商品的可编辑 schema（带 product_id 时后台会把已填的类目属性回填到
+ * `model.category_properties.value`：`{ 属性id: [{ value_id, value_name }] }`）。
+ * 详情接口 previewDetail 里没有任何属性值，属性只能从这里取。
+ */
+export function fetchProductSchema(productId: string) {
+  return fetch(`/product/tproduct/getSchema?product_id=${productId}&appid=1`, { credentials: 'include' })
     .then((res) => res.json())
     .then((json) => JSON.stringify(json?.data || null))
     .catch(() => 'null');
@@ -291,6 +303,63 @@ export function rimForSku(label: string, title: string, multiSku: boolean): stri
   const own = rimOf(label);
   if (own) return own;
   return multiSku ? '' : rimOf(title);
+}
+
+/**
+ * 抖店模板的属性区只有固定行数（当前模板 24 行），多出来的属性写出去会盖住下面的说明，
+ * 所以先按「重要属性在前」排序再截断，宁可少写也不写乱。
+ */
+export const ATTRIBUTE_LIMIT = 24;
+
+/**
+ * 从 `getSchema` 的 `data` 里摊出「属性名 → 已填值」。
+ * 属性值在 `model.category_properties.value`（按属性 id 索引），属性名在 `items[].label`，
+ * 「重要属性 / 其他属性」在 `items[].additions.prop_group.code`（important / other）。
+ */
+export function attributesFromSchema(data: unknown): { name: string; value: string; required: boolean }[] {
+  const model = (data as { model?: Record<string, unknown> } | null)?.model;
+  const properties = (model?.category_properties || null) as
+    | { items?: unknown[]; value?: Record<string, unknown> }
+    | null;
+  const items = Array.isArray(properties?.items) ? properties?.items ?? [] : [];
+  const values = (properties?.value || {}) as Record<string, unknown>;
+  // 同一个属性名在 schema 里可能出现多次（不同 id 的历史字段），导回去只认一行，
+  // 所以按名字去重：先到先占，后来的只有在前面没值时补值。
+  const byName = new Map<string, { name: string; value: string; important: boolean; required: boolean }>();
+  for (const raw of items) {
+    const item = (raw || {}) as {
+      id?: unknown;
+      label?: unknown;
+      required?: unknown;
+      additions?: { prop_group?: { code?: unknown } };
+    };
+    const id = String(item.id ?? '').trim();
+    const name = String(item.label ?? '').trim();
+    if (!id || !name) continue;
+    const picked = Array.isArray(values[id]) ? (values[id] as { value_name?: unknown }[]) : [];
+    const value = picked
+      .map((one) => String(one?.value_name ?? '').trim())
+      .filter(Boolean)
+      .join('、');
+    if (!value) continue;
+    const important = String(item.additions?.prop_group?.code ?? '') === 'important';
+    const required = Boolean(item.required);
+    const existing = byName.get(name);
+    if (!existing) {
+      byName.set(name, { name, value, important, required });
+      continue;
+    }
+    if (!existing.value) byName.set(name, { ...existing, value });
+    if (important) existing.important = true;
+    if (required) existing.required = true;
+  }
+  const rows = [...byName.values()];
+  rows.sort((a, b) => Number(b.important) - Number(a.important));
+  return rows.slice(0, ATTRIBUTE_LIMIT).map((row) => ({
+    name: row.name,
+    value: row.value,
+    required: row.required,
+  }));
 }
 
 export class DouyinCollector {
@@ -673,6 +742,18 @@ export class DouyinCollector {
       return null;
     }
   }
+  /** 读这件商品已填的类目属性；失败只丢属性，不毁整件商品的导出。 */
+  private async readAttributes(productId: string): Promise<ProductAttribute[]> {
+    try {
+      const raw = await this.bridge.eval<string>(
+        `(${fetchProductSchema.toString()})(${JSON.stringify(productId)})`,
+        25000,
+      );
+      return attributesFromSchema(raw ? JSON.parse(raw) : null);
+    } catch {
+      return [];
+    }
+  }
   /** 把抖店后台的商品详情摊成「商品资料模板」里的一份商品，导出后能直接再导入。 */
   private async toProduct(good: ShopGoods, detail: Detail): Promise<Product> {
     const productId = String(detail.product_id ?? good.goodsId);
@@ -685,6 +766,7 @@ export class DouyinCollector {
     product.source = `抖店采集：${this.state.shopName || this.shop?.name || ''}`;
     product.category = categoryPath;
     product.brand = String(detail.brand_name || '');
+    product.attributes = await this.readAttributes(productId);
     product.reference = cents(detail.discount_price ?? 0);
     // 主图排第一，其余取 pic；抖店模板 轮播图 5 格、详情图 20 格，多出来的按模板上限截断。
     const gallery = (detail.pic || [])
@@ -787,7 +869,7 @@ export class DouyinCollector {
           single = bytes;
           archive.file(`${good.goodsId}-${safeName(good.title)}.xlsx`, bytes);
           report.push(
-            `${good.goodsId} ${good.title}：已生成含图 Excel（${product.skus.length} 个规格，${product.main.length + product.detail.length} 张图）`,
+            `${good.goodsId} ${good.title}：已生成含图 Excel（${product.skus.length} 个规格，${product.main.length + product.detail.length} 张图，${(product.attributes || []).length} 项类目属性）`,
           );
         } catch (error) {
           this.guard();
