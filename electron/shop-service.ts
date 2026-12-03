@@ -73,8 +73,24 @@ export class ShopService {
       );
     // 去重按归一化键：只差全角冒号、大小写或真实姓名的写法视为同一个账号。
     const key = accountKey(account);
-    if (this.store.all<Shop>('shops').some((s) => accountKey(s.account) === key && s.id !== raw.id))
-      throw new Error('该账号已保存，请编辑原店铺');
+    const others = this.store.all<Shop>('shops').filter((s) => s.id !== raw.id);
+    const sameAccountShops = others.filter(
+      (s) => normalizePlatform(s.platform) === platform && accountKey(s.account) === key,
+    );
+    if (platform === 'douyin') {
+      // 抖店一个手机号可以有多家店，真正的身份是后台店铺编号（douyinShopId）：
+      // 编号相同才算重复；两条都还没绑编号时也算重复（否则之后核对会互相抢）。
+      const boundId = String(raw.douyinShopId || '').trim();
+      const clash = boundId
+        ? sameAccountShops.find((s) => String(s.douyinShopId || '').trim() === boundId)
+        : sameAccountShops.find((s) => !String(s.douyinShopId || '').trim());
+      if (clash)
+        throw new Error(
+          boundId
+            ? `这个抖店店铺（编号 ${boundId}）已经保存过，请编辑「${clash.name}」那条记录`
+            : `该手机号已有一条还没绑定编号的抖店记录「${clash.name}」，请先核对登录绑定编号，或直接编辑那条记录`,
+        );
+    } else if (sameAccountShops.length) throw new Error('该账号已保存，请编辑原店铺');
     // 账号没变（按归一化键比较）时允许留空沿用原密码。
     const smsMode = platform === 'douyin' && loginMode === 'sms';
     if (loginMode === 'password' && platform === 'douyin' && accountType === 'mobile' && password)
@@ -108,7 +124,7 @@ export class ShopService {
       userId: sameAccount ? existing?.userId : undefined,
       boundAt: sameAccount ? existing?.boundAt : undefined,
       installTemplate: sameAccount ? existing?.installTemplate : undefined,
-      douyinShopId: sameAccount ? existing?.douyinShopId : undefined,
+      douyinShopId: String(raw.douyinShopId || '').trim() || (sameAccount ? existing?.douyinShopId : undefined),
       douyinBoundAt: sameAccount ? existing?.douyinBoundAt : undefined,
     };
     this.store.saveShop(shop, secret);

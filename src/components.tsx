@@ -1575,6 +1575,12 @@ export function ShopEditor({
                 ；核对时比较这两个编号，不再看页面文字。 更换登录账号后需重新登录核对一次。
               </p>
             ) : null}
+            {douyinSms ? (
+              <p className="quiet-note">
+                同一手机号可以存多家抖店：每家单独一条记录，靠「核对登录」按浏览器当前店铺记住编号；
+                两家都还没核对过时会先挡住第二条，避免之后互相抢。
+              </p>
+            ) : null}
             <p className="quiet-note">
               {douyinSms
                 ? '本机不保存这个账号的密码；登录状态靠浏览器里的抖店后台。'

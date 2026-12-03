@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { Asset, Product, Shop, Task, TaskUpdate } from '../src/types';
+import { normalizePlatform } from '../src/platforms';
 
 /** flush 与单写入者锁真正用到的文件系统能力；测试可注入替身模拟磁盘故障。 */
 export type StoreFileSystem = Pick<
@@ -71,6 +72,20 @@ export class Store {
       db.run(
         'CREATE TABLE IF NOT EXISTS settings (id TEXT PRIMARY KEY, json TEXT NOT NULL, secret TEXT NOT NULL);',
       );
+      // 2.0：shops.account 曾经是 UNIQUE，导致「一个手机号两家抖店」根本存不进去。
+      // 唯一性改由 ShopService 按平台规则判断（抖店按账号 + 店铺编号），这里把约束拆掉。
+      const version = Number(db.exec('PRAGMA user_version')[0]?.values?.[0]?.[0] ?? 0);
+      if (version < 2) {
+        db.run('ALTER TABLE shops RENAME TO shops_v1;');
+        db.run(
+          'CREATE TABLE shops (id TEXT PRIMARY KEY, account TEXT NOT NULL, json TEXT NOT NULL, secret TEXT NOT NULL);',
+        );
+        db.run(
+          'INSERT INTO shops (id, account, json, secret) SELECT id, account, json, secret FROM shops_v1;',
+        );
+        db.run('DROP TABLE shops_v1;');
+        db.run('PRAGMA user_version = 2;');
+      }
       const store = new Store(db, file, io, lockPath);
       store.flush();
       return store;
@@ -172,6 +187,39 @@ export class Store {
       mallId: anchor.mallId,
       userId: anchor.userId,
       boundAt: new Date().toISOString(),
+    };
+    this.transaction(() =>
+      this.db.run('UPDATE shops SET json=? WHERE id=?', [JSON.stringify(next), id]),
+    );
+    return next;
+  }
+  /**
+   * 写入抖店店铺编号（来自 getSchema 的 context.shop_id）。
+   * 一个手机号下可能有多家抖店，所以编号是「店铺」的唯一身份：
+   * 同一个编号不允许挂在两条店铺记录上，否则任务会互相串。
+   */
+  bindDouyinShop(id: string, identity: { shopId: string; name?: string }): Shop | undefined {
+    const shopId = String(identity.shopId || '').trim();
+    if (!shopId) return this.all<Shop>('shops').find((s) => s.id === id);
+    const shops = this.all<Shop>('shops');
+    const owner = shops.find(
+      (s) =>
+        s.id !== id &&
+        normalizePlatform(s.platform) === 'douyin' &&
+        String(s.douyinShopId || '') === shopId,
+    );
+    if (owner)
+      throw new Error(
+        `这个抖店店铺编号 ${shopId} 已经绑定在「${owner.name}」（账号 ${owner.account}）上；如果是同一家店请直接编辑那条记录，不要重复添加。`,
+      );
+    const shop = shops.find((s) => s.id === id);
+    if (!shop) throw new Error('店铺不存在，请刷新后重试');
+    if (String(shop.douyinShopId || '') === shopId && shop.douyinBoundAt)
+      return shop;
+    const next: Shop = {
+      ...shop,
+      douyinShopId: shopId,
+      douyinBoundAt: new Date().toISOString(),
     };
     this.transaction(() =>
       this.db.run('UPDATE shops SET json=? WHERE id=?', [JSON.stringify(next), id]),

@@ -390,6 +390,8 @@ export type Workspace = {
 };
 export type ShopInput = {
   id?: string;
+  /** 抖店店铺编号：同一手机号下用它区分不同店铺（通常由「核对登录」写回，也可保存时直接给）。 */
+  douyinShopId?: string;
   name: string;
   account: string;
   password: string;

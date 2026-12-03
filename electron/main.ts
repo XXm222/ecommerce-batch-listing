@@ -1086,17 +1086,39 @@ else {
               emit();
             });
             result.status = 'succeeded';
+            const platformNow = normalizePlatform(shop.platform);
             // 核对通过即落库：以后只比后台编号，不再依赖页面文字怎么渲染。
             const bound =
               anchor?.mallId && anchor?.userId
                 ? store.bindShopIdentity(shop.id, { mallId: anchor.mallId, userId: anchor.userId })
                 : undefined;
+            // 抖店的唯一身份是后台 shop_id：一个手机号可能有多家店，靠它区分。
+            const douyinAnchor = anchor as { douyinShopId?: string; mallName?: string } | undefined;
+            let douyinNote = '';
+            if (platformNow === 'douyin') {
+              const boundShopId = String(douyinAnchor?.douyinShopId || '').trim();
+              if (boundShopId) {
+                try {
+                  const saved = store.bindDouyinShop(shop.id, {
+                    shopId: boundShopId,
+                    name: douyinAnchor?.mallName,
+                  });
+                  douyinNote = saved?.douyinShopId ? `；已绑定店铺编号 ${saved.douyinShopId}` : '';
+                } catch (error) {
+                  douyinNote = `；但编号 ${boundShopId} 没能绑定：${(error as Error).message}`;
+                }
+              } else {
+                douyinNote = '；后台没有返回店铺编号，任务执行前还会再核对一次';
+              }
+            }
             result.message =
-              (normalizePlatform(shop.platform) === 'taobao'
-                ? `已登录千牛并核对店铺「${shop.name}」`
-                : shop.account.includes(':')
-                  ? `已登录并核对「${shop.name}」及子账号`
-                  : `已登录并核对「${shop.name}」；后台未提供可完整核对的登录账号`) +
+              (platformNow === 'douyin'
+                ? `已核对抖店店铺「${douyinAnchor?.mallName || shop.name}」${douyinNote}`
+                : platformNow === 'taobao'
+                  ? `已登录千牛并核对店铺「${shop.name}」`
+                  : shop.account.includes(':')
+                    ? `已登录并核对「${shop.name}」及子账号`
+                    : `已登录并核对「${shop.name}」；后台未提供可完整核对的登录账号`) +
               (bound?.mallId ? `；已绑定后台店铺 ${bound.mallId}` : '');
           } catch (error) {
             result.status = error instanceof ShopLoginError ? error.loginStatus : 'failed';
