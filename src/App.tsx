@@ -895,6 +895,22 @@ export default function App() {
               }}
               onEdit={setShopEditor}
               onLogin={setLoginShop}
+              onRemove={async (shop) => {
+                if (
+                  !window.confirm(
+                    `删除店铺「${shop.name}」？\n只删这条店铺记录，商品资料与执行记录都会保留。`,
+                  )
+                )
+                  return;
+                try {
+                  const next = await window.desktop.removeShop(shop.id);
+                  acceptWorkspace(next);
+                  // 删的正好是当前选中的店：挪到还剩下的第一家，别停在已删除的记录上。
+                  if (shop.id === activeShopId) setActiveShopId(next.shops[0]?.id ?? '');
+                } catch (error) {
+                  window.alert((error as Error).message);
+                }
+              }}
               disabled={!!fatal || loading || running}
             />
           ) : null}

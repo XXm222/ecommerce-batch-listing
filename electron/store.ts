@@ -226,6 +226,13 @@ export class Store {
     );
     return next;
   }
+  /**
+   * 删除店铺：只删这一条记录，不碰商品与执行记录
+   * （执行记录里带店铺快照，删店后仍能看懂历史）。
+   */
+  deleteShop(id: string) {
+    this.transaction(() => this.db.run('DELETE FROM shops WHERE id=?', [id]));
+  }
   /** 记住这家店的到店安装模板：只动这一个字段，账号与绑定都不碰。 */
   bindInstallTemplate(shopId: string, template: { id: string; label: string }): Shop | undefined {
     const shop = this.all<Shop>('shops').find((s) => s.id === shopId);

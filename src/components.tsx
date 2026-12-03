@@ -1163,6 +1163,7 @@ export function ShopManagement({
   onAdd,
   onEdit,
   onLogin,
+  onRemove,
   disabled,
 }: {
   shops: Shop[];
@@ -1171,6 +1172,7 @@ export function ShopManagement({
   onAdd: (platform: PlatformId) => void;
   onEdit: (shop: Shop) => void;
   onLogin: (shop: Shop) => void;
+  onRemove: (shop: Shop) => void;
   disabled: boolean;
 }) {
   const [search, setSearch] = useState('');
@@ -1357,6 +1359,17 @@ export function ShopManagement({
                           }}
                         >
                           编辑
+                        </button>
+                        <button
+                          className="text-button danger"
+                          disabled={disabled || !meta.enabled}
+                          title="只删除这条店铺记录，商品资料与执行记录不动"
+                          onClick={() => {
+                            onSelect(shop.id);
+                            onRemove(shop);
+                          }}
+                        >
+                          删除
                         </button>
                       </td>
                     </tr>

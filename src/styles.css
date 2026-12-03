@@ -1208,6 +1208,14 @@ main {
 .text-button:hover {
   text-decoration: underline;
 }
+/* 删除这类不可撤销的操作：用警示色，但保持文字按钮的轻量感。 */
+.text-button.danger {
+  color: #b42318;
+  margin-left: 10px;
+}
+.text-button.danger:hover {
+  color: #912018;
+}
 .icon-button {
   display: inline-flex;
   justify-content: center;

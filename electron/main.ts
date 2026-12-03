@@ -994,6 +994,22 @@ else {
         true,
       );
       handler(
+        'shops:remove',
+        (id: unknown) => {
+          guardAgent();
+          if (typeof id !== 'string' || !id) throw Error('店铺参数不正确');
+          if (runner.isActive) throw Error('请先停止商品任务，再删除店铺');
+          const collecting = activeCollector?.state;
+          if (collecting && collecting.shopId === id && ['listing', 'exporting'].includes(collecting.status))
+            throw Error('正在采集这家店，请先停止采集，再删除店铺');
+          if (!store.all<Shop>('shops').some((shop) => shop.id === id))
+            throw Error('店铺不存在，可能已经被删除');
+          store.deleteShop(id);
+          return workspace();
+        },
+        true,
+      );
+      handler(
         'shops:install-templates',
         async (productId: unknown) => {
           if (typeof productId !== 'string' || !productId) throw new Error('商品参数不正确');

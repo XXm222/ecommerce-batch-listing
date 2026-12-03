@@ -61,6 +61,7 @@ const api: DesktopApi = {
   supplement: () => call('products:supplement'),
   saveProducts: (products) => call('products:save', products),
   saveShop: (input) => call('shops:save', input),
+  removeShop: (id) => call('shops:remove', id),
   installTemplates: (productId) => call('shops:install-templates', productId),
   probeDouyinVisibleBrand: (shopId) => call('douyin:probe-visible-brand', { shopId }),
   checkEnvironment: () => call('env:check'),

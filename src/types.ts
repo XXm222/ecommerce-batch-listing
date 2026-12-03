@@ -488,6 +488,8 @@ export interface DesktopApi {
   supplement(): Promise<Asset[] | null>;
   saveProducts(products: Product[]): Promise<Workspace>;
   saveShop(input: ShopInput): Promise<Workspace>;
+  /** 删除店铺记录：商品资料与执行记录不动。 */
+  removeShop(id: string): Promise<Workspace>;
   /** 读后台「配送到店模板」下拉里的模板，给界面做下拉用。 */
   installTemplates(productId: string): Promise<{ label: string; value: string }[]>;
   /** 严格只读当前已打开的抖店页面品牌候选；不会建立或改变浏览器会话。 */
