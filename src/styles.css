@@ -5047,3 +5047,85 @@ summary:focus-visible,
   flex: none;
   gap: 8px;
 }
+
+/* 运行环境自检（设置页） */
+.env-check-list {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.env-check-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border: 1px solid var(--line, #dfe3ea);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+
+.env-check-item.warn {
+  border-color: #e6d3a3;
+  background: var(--warn-soft, #fdf6e7);
+}
+
+.env-check-item.fail {
+  border-color: #e7bdbd;
+  background: #fdf1f1;
+}
+
+.env-check-mark {
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--primary, #24705f);
+}
+
+.env-check-item.warn .env-check-mark {
+  color: var(--warn, #875710);
+}
+
+.env-check-item.fail .env-check-mark {
+  color: #b3392f;
+}
+
+.env-check-line {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0 0 2px;
+  font-size: 13px;
+}
+
+.env-tag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: var(--soft, #eaf3f0);
+  color: var(--primary, #24705f);
+}
+
+.env-tag.warn {
+  background: #f6e7c6;
+  color: var(--warn, #875710);
+}
+
+.env-tag.fail {
+  background: #f7d9d6;
+  color: #b3392f;
+}
+
+.env-check-hint {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted, #5b6675);
+}
+
+.env-check-error {
+  margin: 0 0 8px;
+  color: #b3392f;
+  font-size: 13px;
+}

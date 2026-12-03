@@ -490,6 +490,8 @@ export interface DesktopApi {
   installTemplates(productId: string): Promise<{ label: string; value: string }[]>;
   /** 严格只读当前已打开的抖店页面品牌候选；不会建立或改变浏览器会话。 */
   probeDouyinVisibleBrand(shopId: string): Promise<DouyinBrandProbeResult>;
+  /** 本机运行环境自检：系统版本、缩放、磁盘、浏览器、连接服务。 */
+  checkEnvironment(): Promise<EnvCheckReport>;
   /** 只读预览当前店会采用的来源类目映射；不访问平台或浏览器。 */
   previewDouyinCategoryMapping(input: {
     shopId: string;
@@ -544,8 +546,23 @@ export interface DesktopApi {
     proposalIndex: number;
   }): Promise<Workspace>;
 }
+export type EnvCheckStatus = 'ok' | 'warn' | 'fail';
+
+export type EnvCheckItem = {
+  key: string;
+  label: string;
+  status: EnvCheckStatus;
+  detail: string;
+  hint?: string;
+};
+
+export type EnvCheckReport = {
+  items: EnvCheckItem[];
+  verdict: EnvCheckStatus;
+  createdAt: string;
+};
+
 declare global {
   interface Window {
-    desktop: DesktopApi;
-  }
+    desktop: DesktopApi;  }
 }

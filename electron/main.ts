@@ -1,4 +1,5 @@
 import { recordError, writeDiagnostic } from './error-diagnostics';
+import { collectEnvironment } from './env-check';
 import {
   app,
   BrowserWindow,
@@ -9,6 +10,7 @@ import {
   net,
   protocol,
   safeStorage,
+  screen,
   shell,
 } from 'electron';
 import fs from 'node:fs';
@@ -575,6 +577,14 @@ else {
         );
       });
       handler('browser:connection', () => bridgeSetup.start());
+      handler('env:check', () => {
+        const display = screen.getPrimaryDisplay();
+        return collectEnvironment(app.getPath('userData'), {
+          scaleFactor: display.scaleFactor,
+          width: display.size.width,
+          height: display.size.height,
+        });
+      });
       handler(
         'browser:export-extension',
         async () => {

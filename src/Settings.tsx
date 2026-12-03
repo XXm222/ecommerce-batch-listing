@@ -7,6 +7,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import type { BrowserConnectionStatus, UpdateState } from './types';
+import { EnvCheckCard } from './EnvCheck';
 
 const BROWSER_TEXT: Record<BrowserConnectionStatus['state'], string> = {
   ready: '已连接，可以开始执行任务',
@@ -102,6 +103,8 @@ export function Settings({
             </div>
           </div>
         </article>
+
+        <EnvCheckCard />
 
         <article className="settings-card">
           <div className="settings-row">
