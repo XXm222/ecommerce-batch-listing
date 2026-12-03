@@ -278,6 +278,28 @@ async function envReport() {
   return { ...base, items, verdict };
 }
 /**
+ * 等渲染进程加载完再发消息。
+ *
+ * 启动自检在 1.5 秒后就开始跑，机器慢时页面还没加载完，
+ * 这时 send 出去的事件会直接丢——用户永远看不到那份报告。
+ */
+async function waitForRenderer(timeoutMs = 15000): Promise<boolean> {
+  const target = window;
+  if (!target || target.isDestroyed()) return false;
+  if (!target.webContents.isLoading()) return true;
+  return new Promise<boolean>((resolve) => {
+    const timer = setTimeout(() => {
+      target.webContents.removeListener('did-finish-load', done);
+      resolve(false);
+    }, timeoutMs);
+    const done = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    target.webContents.once('did-finish-load', done);
+  });
+}
+/**
  * 首次安装或版本变化时跑一次环境自检。
  *
  * 静默失败：自检是护栏，不能反过来把启动搞崩。
@@ -287,9 +309,15 @@ async function autoEnvCheck() {
     const version = app.getVersion();
     if (!shouldAutoCheck(readEnvCheckVersion(), version)) return;
     const report = await envReport();
+    // 合格就记版本，静默通过；不合格要保证真的送到界面上再记，
+    // 否则「记了版本但没弹窗」会让用户永久错过这次提示。
+    if (report.verdict === 'ok') {
+      writeEnvCheckVersion(version);
+      return;
+    }
+    if (!(await waitForRenderer())) return;
+    window?.webContents.send('env:notice', report);
     writeEnvCheckVersion(version);
-    if (report.verdict !== 'ok' && window && !window.isDestroyed())
-      window.webContents.send('env:notice', report);
   } catch {}
 }
 async function createWindow() {
