@@ -41,6 +41,8 @@ import { exportProductFiles } from './workbook-export';
 import { ShopCollector } from './shop-collector';
 import { TaobaoCollector } from './platforms/taobao-collector';
 import { DouyinCollector } from './douyin-collector';
+import { attributeSheetWorkbook } from './douyin-attribute-sheet';
+import { fetchCategoryAttributes } from './douyin-attribute-service';
 import { AppUpdater } from './app-updater';
 import { prepareAutomaticInstall, acknowledgeAutomaticInstall } from './auto-install';
 import { isTaobaoProduct, safeImageName } from '../src/domain';
@@ -576,6 +578,23 @@ else {
           loaded.warnings,
         );
       });
+      handler('douyin:attribute-sheet', async (input: unknown) => {
+        const value = input && typeof input === 'object' ? (input as Record<string, unknown>) : {};
+        const categoryId = typeof value.categoryId === 'string' ? value.categoryId.trim() : '';
+        const categoryPath = typeof value.categoryPath === 'string' ? value.categoryPath.trim() : '';
+        if (!/^\d+$/.test(categoryId)) throw new Error('请先选择类目');
+        const rows = await fetchCategoryAttributes(categoryId);
+        const buffer = await attributeSheetWorkbook(rows, categoryPath || categoryId);
+        const safe = (categoryPath || categoryId).replace(/[\\/:*?"<>|>]/g, '_').slice(0, 60);
+        const target = path.join(app.getPath('downloads'), `抖店属性_${safe}.xlsx`);
+        fs.writeFileSync(target, buffer);
+        shell.showItemInFolder(target);
+        return {
+          path: target,
+          count: rows.length,
+          required: rows.filter((row) => row.required).length,
+        };
+      }, true);
       handler('browser:connection', () => bridgeSetup.start());
       handler('env:check', () => {
         const display = screen.getPrimaryDisplay();

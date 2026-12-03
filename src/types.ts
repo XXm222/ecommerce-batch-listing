@@ -492,6 +492,11 @@ export interface DesktopApi {
   probeDouyinVisibleBrand(shopId: string): Promise<DouyinBrandProbeResult>;
   /** 本机运行环境自检：系统版本、缩放、磁盘、浏览器、连接服务。 */
   checkEnvironment(): Promise<EnvCheckReport>;
+  /** 按后台 schema 导出某个叶子类目的属性清单（只读，不发布不保存）。 */
+  douyinAttributeSheet(input: {
+    categoryId: string;
+    categoryPath?: string;
+  }): Promise<{ path: string; count: number; required: number }>;
   /** 只读预览当前店会采用的来源类目映射；不访问平台或浏览器。 */
   previewDouyinCategoryMapping(input: {
     shopId: string;

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Modal } from './components';
+import { DouyinAttributeSheet } from './DouyinAttributeSheet';
 
 export function TemplateDownload({
   onClose,
@@ -34,6 +35,7 @@ export function TemplateDownload({
           表格预留 20 行，更多组合可复制最后一行继续填写。本机每件最多读取 100
           行，具体店铺类目限制执行前核验。
         </p>
+        <DouyinAttributeSheet />
         <h3>只交一个 Excel</h3>
         <p>
           图片较多时，先填写文字资料并导入
