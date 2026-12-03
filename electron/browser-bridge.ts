@@ -15,6 +15,20 @@ export type Node = {
 export const flatten = (nodes: Node[]): Node[] =>
   nodes.flatMap((n) => [n, ...flatten(n.children || [])]);
 export const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * 全局执行闸：任务被暂停或超时之后，所有**新的**浏览器命令立刻失败。
+ *
+ * 原来只有适配器自己调 context.guard() 才会停；淘宝那套 1500 多行的发布流程
+ * 只有两处 guard，点「停止」之后还会继续点按钮、上传图片。把检查下沉到
+ * 这一层，任何适配器都绕不过去；闸的开关由任务执行器按「本次执行」设置，
+ * 执行结束一定清空，避免影响采集和下一次任务。
+ */
+type BridgeGate = () => void;
+let bridgeGate: BridgeGate | null = null;
+export function setBridgeGate(next: BridgeGate | null) {
+  bridgeGate = next;
+}
 const connectionError = () =>
   new ExecutionError(
     'browser_unavailable',
@@ -60,6 +74,8 @@ export class BrowserBridge {
     args: Record<string, unknown> = {},
     timeoutMs = 45000,
   ): Promise<T> {
+    // 暂停/超时后不再发出任何新命令（闸自己会抛带指引的 ExecutionError）。
+    bridgeGate?.();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {

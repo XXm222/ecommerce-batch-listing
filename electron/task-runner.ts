@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { setBridgeGate } from './browser-bridge';
 import { Store } from './store';
 import {
   ExecutionError,
@@ -485,6 +486,13 @@ export class TaskRunner {
         },
       };
       let watchdog: ReturnType<typeof setTimeout> | undefined;
+      // 闸和执行同生命周期：暂停/超时之后浏览器命令直接失败，不依赖适配器自觉。
+      setBridgeGate(() => {
+        if (timedOut)
+          throw new ExecutionError('paused', '执行已超时中止，旧操作结果已丢弃', 'inspect_form');
+        if (this.stopping)
+          throw new ExecutionError('paused', '执行已暂停，可继续原任务', 'inspect_form');
+      });
       try {
         const shop = this.preflight(t);
         // 看门狗：适配器里任何一个没有超时的 await 都可能把任务挂成“永远进行中”，
@@ -537,6 +545,7 @@ export class TaskRunner {
         }
       } finally {
         if (watchdog) clearTimeout(watchdog);
+        setBridgeGate(null);
         this.patch(t, {
           completedAt: new Date().toISOString(),
           runElapsedMs: Math.round(performance.now() - start),

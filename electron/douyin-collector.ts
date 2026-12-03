@@ -972,6 +972,8 @@ export class DouyinCollector {
               compressionOptions: { level: 1 },
             });
       await fs.mkdir(path.dirname(destination), { recursive: true });
+      // 读详情/生成表格可能要几十秒，中途点了停止就别落盘了，免得留一份"看起来成功"的旧文件。
+      this.guard();
       temporary = `${destination}.${randomUUID()}.tmp`;
       await fs.writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
       try {
