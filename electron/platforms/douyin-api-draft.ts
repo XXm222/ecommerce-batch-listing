@@ -1,4 +1,4 @@
-import fs from 'node:fs';
+﻿import fs from 'node:fs';
 import path from 'node:path';
 import type { BrowserBridge } from '../browser-bridge';
 import type { ExecutionContext } from '../execution';
@@ -1307,6 +1307,7 @@ export class DouyinApiDraft {
   private resolveBrand(
     schema: DySchema,
     brandText: string,
+    cfg?: DouyinProfile,
   ): { propId: string; propertyName: string; valueId: number; valueName: string } | null {
     const items = (schema.model.category_properties?.items as unknown as DyField[]) || [];
     const name = (it: DyField) => String(it.property_name || it.label || '');
@@ -1326,6 +1327,25 @@ export class DouyinApiDraft {
     if (!propId)
       throw new ExecutionError('invalid_product', '类目属性「品牌」没有 prop_id，无法写入', 'edit_product');
     const opts = (brandItem.options || []) as { value_id: string | number; value_name: string }[];
+    // 显式兜底：运营在 profile 里配了 brandValueId（自己从后台确认过的业务 ID）时，
+    // 即使 schema 没返回候选也照写。这是「人工确认过的 ID」，不是猜。
+    const explicit = String(cfg?.attributes?.brandValueId || '').trim();
+    if (explicit) {
+      const id = Number(explicit);
+      if (!Number.isFinite(id) || id <= 0)
+        throw new ExecutionError(
+          'invalid_product',
+          `attributes.brandValueId「${explicit}」不是有效的品牌业务 ID`,
+          'edit_product',
+        );
+      const hit = opts.find((o) => Number(this.optId(o)) === id);
+      return {
+        propId,
+        propertyName: name(brandItem) || '品牌',
+        valueId: id,
+        valueName: hit ? this.optName(hit) : text,
+      };
+    }
     const want = text.replace(/[\s\u3000%％．。]/g, '').toLowerCase();
     const parts = want.split('/').filter((x) => x.length > 1);
     const candidateGroups = [
@@ -1403,7 +1423,7 @@ export class DouyinApiDraft {
     // 品牌：抖店把它放在类目属性里，值必须是选项 value_id（只写名字等于没选）。
     // 此处位于 uploadImages 前；必填但没品牌、候选为空或多候选都在这里先停，不能留下无用上传物。
     // 解析逻辑统一在 resolveBrand，组包侧不保留第二套匹配。
-    const resolvedBrand = this.resolveBrand(schema, brand);
+    const resolvedBrand = this.resolveBrand(schema, brand, cfg);
     if (resolvedBrand && !out[resolvedBrand.propId]) {
       out[resolvedBrand.propId] = {
         property_name: resolvedBrand.propertyName,
@@ -1810,7 +1830,7 @@ export class DouyinApiDraft {
     // 解析统一走 resolveBrand；这里只负责把唯一命中落进节点，不再自己匹配候选。
     const brandText = String(p.brand || '').trim();
     if (brandText) {
-      const resolved = this.resolveBrand(schema, brandText);
+      const resolved = this.resolveBrand(schema, brandText, cfg);
       if (resolved && !props[resolved.propId])
         props[resolved.propId] = [
           { value_id: String(resolved.valueId), value_name: resolved.valueName },

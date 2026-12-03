@@ -116,3 +116,19 @@ test('未映射来源明确返回 unmapped', () => {
   const result = previewDouyinCategoryMapping(profile, '未知类目');
   assert.deepEqual(result, { status: 'unmapped', sources: [], errors: [], warnings: [] });
 });
+
+test('品牌业务 ID 默认留空，填错格式会被校验拦住', () => {
+  const ok = structuredClone(DOUYIN_PROFILE_DEFAULTS);
+  assert.equal(ok.attributes.brandValueId, '');
+  assert.deepEqual(validateProfile(ok).errors, []);
+
+  const digits = structuredClone(DOUYIN_PROFILE_DEFAULTS);
+  digits.attributes.brandValueId = '  400565334  ';
+  assert.deepEqual(validateProfile(digits).errors, []);
+
+  const bad = structuredClone(DOUYIN_PROFILE_DEFAULTS);
+  bad.attributes.brandValueId = 'Dunlop';
+  assert.ok(
+    validateProfile(bad).errors.some((message) => message.includes('attributes.brandValueId')),
+  );
+});

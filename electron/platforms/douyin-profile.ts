@@ -119,6 +119,11 @@ export interface DouyinProfile {
      * 人工填的值永远优先；关掉它 = 只认 Excel 里写死的属性。
      */
     derive: boolean;
+    /**
+     * 品牌业务 ID 的显式兜底：schema 没给候选（例如 3C 类目）时，用这里配的 value_id 写入。
+     * 只能是运营自己从后台/接口确认过的数字 ID；留空 = 保持「候选为空就停手」的默认行为。
+     */
+    brandValueId: string;
   };
   sku: {
     /** 规格维度上限（实测只验证过单维度；多维度需要矩阵展开，先卡住） */
@@ -327,7 +332,7 @@ export const DOUYIN_PROFILE_DEFAULTS: DouyinProfile = {
     maxMain: 5,
     descriptionWrap: '<p><img src="{url}" style="max-width:100%;"/></p>',
   },
-  attributes: { match: 'exact', textValueId: '0', ignoreLabels: [], derive: true },
+  attributes: { match: 'exact', textValueId: '0', ignoreLabels: [], derive: true, brandValueId: '' },
   sku: {
     maxDims: 1,
     maxCount: 1000,
@@ -542,6 +547,11 @@ export function validateProfile(
 
   if (!['exact', 'contains'].includes(p.attributes.match))
     errors.push('attributes.match 只能是 exact / contains');
+  if (
+    typeof p.attributes.brandValueId !== 'string' ||
+    (p.attributes.brandValueId.trim() && !/^\d+$/.test(p.attributes.brandValueId.trim()))
+  )
+    errors.push('attributes.brandValueId 只能留空或填纯数字业务 ID（品牌选项的 value_id）');
 
   if (!Array.isArray(p.category.mappings)) {
     errors.push('category.mappings 必须是数组');
