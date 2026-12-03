@@ -27,6 +27,9 @@ const body = lines
   .slice(start + 1, end)
   .join('\n')
   .replace(/^###\s*/gm, '')
+  // 更新弹窗是纯文本：去掉 markdown 的粗体与行内代码标记，避免界面上出现 ** 和反引号
+  .replace(/\*\*/g, '')
+  .replace(/`/g, '')
   .replace(/^- \s*/gm, '· ')
   .replace(/\n{3,}/g, '\n\n')
   .trim();
