@@ -145,7 +145,11 @@ export function ShopCollection({
       previous.current = next;
       setState(next);
     } catch (e) {
-      setError((e as Error).message);
+      const message = (e as Error).message;
+      setError(message);
+      // 主进程已经把失败写进 state，但界面也可能在事件到达前就收到 reject：
+      // 这里再兜一次，保证不会停在「读取中」。
+      setState((current) => ({ ...current, status: 'error', message }));
     } finally {
       setRequesting(false);
     }

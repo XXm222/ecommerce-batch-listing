@@ -1,7 +1,7 @@
 {
   "name": "goods-workspace",
   "productName": "商品运营台",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "电商批量上架助手，从 Excel 导入商品资料并批量保存店铺草稿",
   "author": "商品运营台项目",

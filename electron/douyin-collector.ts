@@ -425,7 +425,11 @@ export class DouyinCollector {
       }, timeoutMs);
     });
     try {
-      const value = await Promise.race([work(), timeout]);
+      // 超时后这次 work 还会继续跑一会儿；先挂一个空的 catch，
+      // 否则它晚点失败会变成未处理的 rejection，把主进程一起带走。
+      const running = work();
+      running.catch(() => undefined);
+      const value = await Promise.race([running, timeout]);
       this.log(`完成 ${label}`);
       return value;
     } catch (error) {
@@ -713,6 +717,12 @@ export class DouyinCollector {
           : `已读取 ${this.catalogue.length} / ${expected} 件，没读全：${reason || '未知原因'}。可以导出已读到的部分`,
       });
       return this.state;
+    } catch (error) {
+      // 失败必须落进 state：只 throw 的话界面还停在「读取中」，看起来像永远在跑。
+      const message = error instanceof Error ? error.message : String(error);
+      this.log(`采集失败：${message}`);
+      this.update({ status: 'error', message });
+      throw error;
     } finally {
       this.controller = undefined;
       this.shop = undefined;
