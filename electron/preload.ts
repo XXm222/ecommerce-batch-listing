@@ -66,6 +66,7 @@ const api: DesktopApi = {
   probeDouyinVisibleBrand: (shopId) => call('douyin:probe-visible-brand', { shopId }),
   checkEnvironment: () => call('env:check'),
   runSandboxTests: () => call('test:sandbox'),
+  runLiveReadCheck: (shopId: string) => call('test:sandbox-live', shopId),
   sandboxReportText: (report: unknown) => call('test:sandbox-report', report),
   openRepository: () => call('app:open-repository'),
   douyinAttributeSheet: (input) => call('douyin:attribute-sheet', input),

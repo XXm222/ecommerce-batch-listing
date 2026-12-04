@@ -8,6 +8,7 @@ let douyinCategories: DouyinCategoryService | null = null;
 import { collectEnvironment, shouldAutoCheck } from './env-check';
 import { collectAppHealth } from './app-health';
 import { runSandboxTests, sandboxReportText } from './sandbox-test';
+import { runLiveReadCheck } from './sandbox-live';
 import {
   app,
   BrowserWindow,
@@ -703,6 +704,18 @@ else {
       handler('env:check', () => envReport());
   // 隔离测试：临时目录 + 零网络，只证明「离线部分没坏」。需要登录态的用例会明确标成跳过。
   handler('test:sandbox', () => runSandboxTests({ appRoot: app.getAppPath(), userDataPath: app.getPath('userData') }));
+  /**
+   * 真店只读校验：只打开抖店商品列表页并 GET 两个只读接口，用来证明「登录态对、店铺对」。
+   * 不点按钮、不写数据，也不进任务队列。
+   */
+  handler('test:sandbox-live', (shopId: unknown) => {
+    const id = typeof shopId === 'string' ? shopId.trim() : '';
+    if (!id || id.length > 128) throw Error('先选一家抖店店铺');
+    const shop = store.all<Shop>('shops').find((current) => current.id === id);
+    if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+      throw Error('真店只读校验目前只接已保存的抖店店铺');
+    return runLiveReadCheck({ douyinShopId: shop.douyinShopId });
+  }, true);
   handler('test:sandbox-report', (report: unknown) =>
     typeof report === 'object' && report ? sandboxReportText(report as never) : '',
   );

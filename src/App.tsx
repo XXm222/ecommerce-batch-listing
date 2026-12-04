@@ -904,7 +904,7 @@ export default function App() {
               }}
             />
           ) : null}
-          {page === 'sandbox' ? <SandboxTest /> : null}
+          {page === 'sandbox' ? <SandboxTest shops={data.shops} /> : null}
           {page === 'shops' ? (
             <ShopManagement
               shops={data.shops}

@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, Clipboard, FlaskConical, MinusCircle } from 'lucide-react';
-import type { SandboxCheck, SandboxReport } from './types';
+import { AlertCircle, CheckCircle2, Clipboard, FlaskConical, MinusCircle, Radio } from 'lucide-react';
+import type { SandboxCheck, SandboxReport, Shop } from './types';
 
 const STATUS_TEXT = { pass: '通过', fail: '失败', skip: '跳过' } as const;
 const LEVEL_TEXT = { S: '安全/正确性', A: '功能', B: '体验' } as const;
 
 function CheckRow({ check }: { check: SandboxCheck }) {
-  const Icon = check.status === 'pass' ? CheckCircle2 : check.status === 'fail' ? AlertCircle : MinusCircle;
+  const Icon =
+    check.status === 'pass' ? CheckCircle2 : check.status === 'fail' ? AlertCircle : MinusCircle;
   return (
     <li className={`sandbox-item ${check.status}`}>
       <Icon size={16} aria-hidden="true" />
@@ -29,7 +30,12 @@ function CheckRow({ check }: { check: SandboxCheck }) {
   );
 }
 
-export function SandboxTest() {
+export function SandboxTest({ shops }: { shops: Shop[] }) {
+  const douyinShops = shops.filter((shop) => shop.platform === 'douyin');
+  const [shopId, setShopId] = useState(douyinShops[0]?.id ?? '');
+  const [live, setLive] = useState<SandboxCheck[]>([]);
+  const [liveRunning, setLiveRunning] = useState(false);
+  const [liveError, setLiveError] = useState('');
   const [report, setReport] = useState<SandboxReport | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
@@ -45,6 +51,22 @@ export function SandboxTest() {
       setError((e as Error).message || String(e));
     } finally {
       setRunning(false);
+    }
+  };
+
+  const runLive = async () => {
+    if (!shopId) {
+      setLiveError('先选一家抖店店铺');
+      return;
+    }
+    setLiveRunning(true);
+    setLiveError('');
+    try {
+      setLive(await window.desktop.runLiveReadCheck(shopId));
+    } catch (e) {
+      setLiveError((e as Error).message || String(e));
+    } finally {
+      setLiveRunning(false);
     }
   };
 
@@ -85,7 +107,12 @@ export function SandboxTest() {
               </p>
             </div>
             <div className="settings-actions">
-              <button className="button primary" type="button" onClick={() => void run()} disabled={running}>
+              <button
+                className="button primary"
+                type="button"
+                onClick={() => void run()}
+                disabled={running}
+              >
                 <FlaskConical size={14} aria-hidden="true" />
                 {running ? '正在检查…' : report ? '再跑一次' : '开始隔离测试'}
               </button>
@@ -95,6 +122,54 @@ export function SandboxTest() {
               </button>
             </div>
           </div>
+        </article>
+
+        <article className="settings-card">
+          <div className="settings-row">
+            <div className="settings-copy">
+              <h3>真店只读校验（需要登录态）</h3>
+              <p className="quiet-note">
+                只打开抖店商品列表页，GET 两个只读接口（在售商品首页、店铺资质），核对当前登录的店铺编号是否就是记录里绑定的那家。
+                <strong>不点任何按钮、不写后台数据</strong>；编号不一致会直接判失败，因为那就是串店。
+              </p>
+            </div>
+            <div className="settings-actions">
+              <select
+                aria-label="选择要核对的抖店店铺"
+                value={shopId}
+                onChange={(e) => setShopId(e.target.value)}
+                disabled={liveRunning || !douyinShops.length}
+              >
+                {douyinShops.length ? (
+                  douyinShops.map((shop) => (
+                    <option key={shop.id} value={shop.id}>
+                      {shop.name}
+                      {shop.douyinShopId ? `（${shop.douyinShopId}）` : '（未绑定编号）'}
+                    </option>
+                  ))
+                ) : (
+                  <option value="">还没有抖店店铺</option>
+                )}
+              </select>
+              <button
+                className="button"
+                type="button"
+                onClick={() => void runLive()}
+                disabled={liveRunning || !shopId}
+              >
+                <Radio size={14} aria-hidden="true" />
+                {liveRunning ? '正在读…' : '跑真店只读校验'}
+              </button>
+            </div>
+          </div>
+          {liveError ? <p className="sandbox-error">{liveError}</p> : null}
+          {live.length ? (
+            <ul className="sandbox-list">
+              {live.map((check) => (
+                <CheckRow key={check.id} check={check} />
+              ))}
+            </ul>
+          ) : null}
         </article>
       </div>
 
