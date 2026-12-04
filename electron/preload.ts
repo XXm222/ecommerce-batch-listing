@@ -68,6 +68,7 @@ const api: DesktopApi = {
   runSandboxTests: () => call('test:sandbox'),
   runLiveReadCheck: (shopId: string) => call('test:sandbox-live', shopId),
   runIdentityGuardCheck: (shopId: string) => call('test:sandbox-identity', shopId),
+  runDraftLifecycleCheck: (shopId: string) => call('test:sandbox-draft', shopId),
   sandboxReportText: (report: unknown) => call('test:sandbox-report', report),
   openRepository: () => call('app:open-repository'),
   douyinAttributeSheet: (input) => call('douyin:attribute-sheet', input),

@@ -9,6 +9,7 @@ import { collectEnvironment, shouldAutoCheck } from './env-check';
 import { collectAppHealth } from './app-health';
 import { runSandboxTests, sandboxReportText } from './sandbox-test';
 import { runIdentityGuardCheck, runLiveReadCheck } from './sandbox-live';
+import { runDraftLifecycleCheck } from './sandbox-draft';
 import {
   app,
   BrowserWindow,
@@ -724,6 +725,15 @@ else {
     if (!shop || normalizePlatform(shop.platform) !== 'douyin')
       throw Error('串店反向验证目前只接已保存的抖店店铺');
     return runIdentityGuardCheck({ douyinShopId: shop.douyinShopId });
+  }, true);
+  /** 真店建草稿 → 读回 → 删除：会写后台，必须由用户在页面上确认后再触发。 */
+  handler('test:sandbox-draft', (shopId: unknown) => {
+    const id = typeof shopId === 'string' ? shopId.trim() : '';
+    if (!id || id.length > 128) throw Error('先选一家抖店店铺');
+    const shop = store.all<Shop>('shops').find((current) => current.id === id);
+    if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+      throw Error('建草稿校验目前只接已保存的抖店店铺');
+    return runDraftLifecycleCheck({ shop, directory: app.getPath('userData') });
   }, true);
   handler('test:sandbox-report', (report: unknown) =>
     typeof report === 'object' && report ? sandboxReportText(report as never) : '',

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clipboard,
+  FilePlus2,
   FlaskConical,
   MinusCircle,
   Radio,
@@ -47,6 +48,9 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
   const [guard, setGuard] = useState<SandboxCheck[]>([]);
   const [guardRunning, setGuardRunning] = useState(false);
   const [guardError, setGuardError] = useState('');
+  const [draft, setDraft] = useState<SandboxCheck[]>([]);
+  const [draftRunning, setDraftRunning] = useState(false);
+  const [draftError, setDraftError] = useState('');
   const [report, setReport] = useState<SandboxReport | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
@@ -94,6 +98,24 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
       setGuardError((e as Error).message || String(e));
     } finally {
       setGuardRunning(false);
+    }
+  };
+
+  const runDraft = async () => {
+    if (!shopId) {
+      setDraftError('先选一家抖店店铺');
+      return;
+    }
+    if (!window.confirm('这一步会真的在后台建一条「测试勿动」草稿，然后读回并删掉。\n\n继续？'))
+      return;
+    setDraftRunning(true);
+    setDraftError('');
+    try {
+      setDraft(await window.desktop.runDraftLifecycleCheck(shopId));
+    } catch (e) {
+      setDraftError((e as Error).message || String(e));
+    } finally {
+      setDraftRunning(false);
     }
   };
 
@@ -190,6 +212,15 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
               <button
                 className="button"
                 type="button"
+                onClick={() => void runDraft()}
+                disabled={draftRunning || !shopId}
+              >
+                <FilePlus2 size={14} aria-hidden="true" />
+                {draftRunning ? '正在建草稿…' : '跑真店建草稿→读回→删除'}
+              </button>
+              <button
+                className="button"
+                type="button"
                 onClick={() => void runGuard()}
                 disabled={guardRunning || !shopId}
               >
@@ -210,6 +241,14 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
           {guard.length ? (
             <ul className="sandbox-list">
               {guard.map((check) => (
+                <CheckRow key={check.id} check={check} />
+              ))}
+            </ul>
+          ) : null}
+          {draftError ? <p className="sandbox-error">{draftError}</p> : null}
+          {draft.length ? (
+            <ul className="sandbox-list">
+              {draft.map((check) => (
                 <CheckRow key={check.id} check={check} />
               ))}
             </ul>
