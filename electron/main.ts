@@ -1,7 +1,7 @@
 import { recordError, writeDiagnostic } from './error-diagnostics';
 
 /** 开源仓库地址：关于页展示用，桌面端不能直接打开外链，走 IPC 交给 shell。 */
-const REPOSITORY_URL = 'https://github.com/XXm222/pdd-batch-listing';
+const REPOSITORY_URL = 'https://github.com/XXm222/ecommerce-batch-listing';
 
 /** 抖店类目树缓存（30 分钟），只在选类目时按需创建，不拖慢启动。 */
 let douyinCategories: DouyinCategoryService | null = null;

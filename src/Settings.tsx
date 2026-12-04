@@ -182,7 +182,7 @@ export function Settings({
                   onClick={() => void window.desktop.openRepository()}
                   type="button"
                 >
-                  开源仓库：github.com/XXm222/pdd-batch-listing
+                  开源仓库：github.com/XXm222/ecommerce-batch-listing
                 </button>
               </p>
             </div>
