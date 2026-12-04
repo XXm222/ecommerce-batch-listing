@@ -8,7 +8,7 @@ let douyinCategories: DouyinCategoryService | null = null;
 import { collectEnvironment, shouldAutoCheck } from './env-check';
 import { collectAppHealth } from './app-health';
 import { runSandboxTests, sandboxReportText } from './sandbox-test';
-import { runLiveReadCheck } from './sandbox-live';
+import { runIdentityGuardCheck, runLiveReadCheck } from './sandbox-live';
 import {
   app,
   BrowserWindow,
@@ -715,6 +715,15 @@ else {
     if (!shop || normalizePlatform(shop.platform) !== 'douyin')
       throw Error('真店只读校验目前只接已保存的抖店店铺');
     return runLiveReadCheck({ douyinShopId: shop.douyinShopId });
+  }, true);
+  /** 串店防护反向验证：只读同一份数据，拿假编号证明「不一致会被拦」。 */
+  handler('test:sandbox-identity', (shopId: unknown) => {
+    const id = typeof shopId === 'string' ? shopId.trim() : '';
+    if (!id || id.length > 128) throw Error('先选一家抖店店铺');
+    const shop = store.all<Shop>('shops').find((current) => current.id === id);
+    if (!shop || normalizePlatform(shop.platform) !== 'douyin')
+      throw Error('串店反向验证目前只接已保存的抖店店铺');
+    return runIdentityGuardCheck({ douyinShopId: shop.douyinShopId });
   }, true);
   handler('test:sandbox-report', (report: unknown) =>
     typeof report === 'object' && report ? sandboxReportText(report as never) : '',

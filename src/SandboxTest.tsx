@@ -1,5 +1,13 @@
 import { useState } from 'react';
-import { AlertCircle, CheckCircle2, Clipboard, FlaskConical, MinusCircle, Radio } from 'lucide-react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Clipboard,
+  FlaskConical,
+  MinusCircle,
+  Radio,
+  ShieldAlert,
+} from 'lucide-react';
 import type { SandboxCheck, SandboxReport, Shop } from './types';
 
 const STATUS_TEXT = { pass: '通过', fail: '失败', skip: '跳过' } as const;
@@ -36,6 +44,9 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
   const [live, setLive] = useState<SandboxCheck[]>([]);
   const [liveRunning, setLiveRunning] = useState(false);
   const [liveError, setLiveError] = useState('');
+  const [guard, setGuard] = useState<SandboxCheck[]>([]);
+  const [guardRunning, setGuardRunning] = useState(false);
+  const [guardError, setGuardError] = useState('');
   const [report, setReport] = useState<SandboxReport | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState('');
@@ -67,6 +78,22 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
       setLiveError((e as Error).message || String(e));
     } finally {
       setLiveRunning(false);
+    }
+  };
+
+  const runGuard = async () => {
+    if (!shopId) {
+      setGuardError('先选一家抖店店铺');
+      return;
+    }
+    setGuardRunning(true);
+    setGuardError('');
+    try {
+      setGuard(await window.desktop.runIdentityGuardCheck(shopId));
+    } catch (e) {
+      setGuardError((e as Error).message || String(e));
+    } finally {
+      setGuardRunning(false);
     }
   };
 
@@ -160,12 +187,29 @@ export function SandboxTest({ shops }: { shops: Shop[] }) {
                 <Radio size={14} aria-hidden="true" />
                 {liveRunning ? '正在读…' : '跑真店只读校验'}
               </button>
+              <button
+                className="button"
+                type="button"
+                onClick={() => void runGuard()}
+                disabled={guardRunning || !shopId}
+              >
+                <ShieldAlert size={14} aria-hidden="true" />
+                {guardRunning ? '正在验证…' : '跑串店防护反向验证'}
+              </button>
             </div>
           </div>
           {liveError ? <p className="sandbox-error">{liveError}</p> : null}
           {live.length ? (
             <ul className="sandbox-list">
               {live.map((check) => (
+                <CheckRow key={check.id} check={check} />
+              ))}
+            </ul>
+          ) : null}
+          {guardError ? <p className="sandbox-error">{guardError}</p> : null}
+          {guard.length ? (
+            <ul className="sandbox-list">
+              {guard.map((check) => (
                 <CheckRow key={check.id} check={check} />
               ))}
             </ul>

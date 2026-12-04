@@ -88,20 +88,23 @@ export function compareShopIdentity(
   return { ok: false, observed: got, expected: want, detail: `编号不一致：后台 ${got}，记录 ${want}，疑似串店` };
 }
 
+/** 只读读取一次后台事实：打开列表页（只 GET 两个接口），不点任何按钮。 */
+async function readFacts(timeoutMs: number): Promise<LiveReadFacts> {
+  const bridge = new BrowserBridge('https://fxg.jinritemai.com/');
+  await bridge.connect();
+  await bridge.navigate(LIST_URL, { newTab: true });
+  // 页面加载 + 站点运行时挂载大约 2~3 秒；固定等待，避免依赖桥接对原始类型的包装。
+  await delay(2600);
+  const raw = await bridge.eval<string>(READ_SCRIPT, timeoutMs);
+  return parseLiveRead(raw);
+}
+
 export async function runLiveReadCheck(options: {
   douyinShopId?: string;
   timeoutMs?: number;
 }): Promise<SandboxCheck[]> {
-  const bridge = new BrowserBridge('https://fxg.jinritemai.com/');
-  const timeout = options.timeoutMs ?? 25000;
   try {
-    await bridge.connect();
-    const tab = await bridge.navigate(LIST_URL, { newTab: true });
-    // 页面加载 + 站点运行时挂载大约 2~3 秒；这里用固定等待，避免依赖桥接对原始类型的包装。
-    await delay(2600);
-    void tab;
-    const raw = await bridge.eval<string>(READ_SCRIPT, timeout);
-    const facts = parseLiveRead(raw);
+    const facts = await readFacts(options.timeoutMs ?? 25000);
     const checks: SandboxCheck[] = [];
 
     if (facts.code === 0 && facts.total !== null) {
@@ -139,6 +142,67 @@ export async function runLiveReadCheck(options: {
         id: 'E-READ',
         title: '真店只读校验（在售商品列表）',
         level: 'A',
+        status: 'skip',
+        detail: `连不上浏览器会话：${(error as Error).message}`,
+      },
+    ];
+  }
+}
+
+/** 反向验证用的假编号：与真实编号必然不同，用来证明「不一致真的会被拦」。 */
+export function fabricatedShopId(observed: string | null): string {
+  const base = String(observed ?? '').trim();
+  return base ? `${base}-negative` : '0';
+}
+
+/**
+ * D-01 串店防护的反向验证：拿真实编号照常核对（必须通过），
+ * 再拿一个必然不等的假编号核对一次（必须被判「疑似串店」）。
+ *
+ * 全程只 GET 两个只读接口，不改记录、不改后台数据、不点按钮。
+ */
+export async function runIdentityGuardCheck(options: {
+  douyinShopId?: string;
+  timeoutMs?: number;
+}): Promise<SandboxCheck[]> {
+  try {
+    const facts = await readFacts(options.timeoutMs ?? 25000);
+    if (!facts.shopId) {
+      return [
+        {
+          id: 'D-01',
+          title: '串店防护反向验证',
+          level: 'S',
+          status: 'skip',
+          detail: '读不到后台店铺编号（未登录或没有商品权限），这条只能等登录后再跑',
+        },
+      ];
+    }
+
+    const real = compareShopIdentity(facts.shopId, options.douyinShopId);
+    const fake = compareShopIdentity(facts.shopId, fabricatedShopId(facts.shopId));
+    const blocked = !fake.ok && /串店/.test(fake.detail);
+    const checks: SandboxCheck[] = [
+      {
+        id: 'D-01',
+        title: '串店防护反向验证',
+        level: 'S',
+        status: blocked && real.ok ? 'pass' : 'fail',
+        detail: blocked
+          ? real.ok
+            ? `真实编号放行、假编号被拦住：${fake.detail}`
+            : `不一致确实被拦住，但真实编号也没通过（${real.detail}），先核对绑定`
+          : `不一致没有被判成串店，防护可能失效：${fake.detail}`,
+        evidence: `后台编号 ${facts.shopId}；真实绑定 ${real.expected || '未绑定'}；假编号 ${fabricatedShopId(facts.shopId)}`,
+      },
+    ];
+    return checks;
+  } catch (error) {
+    return [
+      {
+        id: 'D-01',
+        title: '串店防护反向验证',
+        level: 'S',
         status: 'skip',
         detail: `连不上浏览器会话：${(error as Error).message}`,
       },

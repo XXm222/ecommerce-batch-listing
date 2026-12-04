@@ -521,6 +521,8 @@ export interface DesktopApi {
   runSandboxTests(): Promise<SandboxReport>;
   /** 真店只读校验：只 GET 后台接口，不写任何数据（需要登录态）。 */
   runLiveReadCheck(shopId: string): Promise<SandboxCheck[]>;
+  /** 串店防护反向验证：用假编号确认「不一致会被拦住」，不写任何数据。 */
+  runIdentityGuardCheck(shopId: string): Promise<SandboxCheck[]>;
   sandboxReportText(report: SandboxReport): Promise<string>;
   /** 打开开源仓库（关于页用；桌面端不允许直接跳外链）。 */
   openRepository(): Promise<unknown>;
