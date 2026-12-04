@@ -59,6 +59,27 @@ export type TaobaoListing = {
   /** 返点比例，0.5–1.5，须为 0.5 的整数倍。 */
   auctionPoint: string;
 };
+/** 隔离测试的状态：pass / fail 之外的「跳过」表示需要登录态才能做。 */
+export type SandboxStatus = 'pass' | 'fail' | 'skip';
+
+export type SandboxCheck = {
+  /** 用例编号，跟测试计划对齐（T- 离线自检，E- 真店，D- 安全）。 */
+  id: string;
+  title: string;
+  /** S = 安全与正确性，A = 功能，B = 体验。 */
+  level: 'S' | 'A' | 'B';
+  status: SandboxStatus;
+  detail: string;
+  evidence?: string;
+};
+
+export type SandboxReport = {
+  startedAt: string;
+  finishedAt: string;
+  verdict: SandboxStatus;
+  checks: SandboxCheck[];
+};
+
 export type Product = {
   /** 采集来源：这条资料是从哪家店的哪个商品采来的（0.1.67 起用于去重与回填）。 */
   collectionSource?: { shopId: string; goodsId: string };
@@ -496,6 +517,9 @@ export interface DesktopApi {
   probeDouyinVisibleBrand(shopId: string): Promise<DouyinBrandProbeResult>;
   /** 本机运行环境自检：系统版本、缩放、磁盘、浏览器、连接服务。 */
   checkEnvironment(): Promise<EnvCheckReport>;
+  /** 在临时目录里跑隔离测试：零网络、不碰真实资料库。 */
+  runSandboxTests(): Promise<SandboxReport>;
+  sandboxReportText(report: SandboxReport): Promise<string>;
   /** 打开开源仓库（关于页用；桌面端不允许直接跳外链）。 */
   openRepository(): Promise<unknown>;
   /** 首次安装或版本变化后主进程自动自检，不合格时推一次；返回取消监听。 */

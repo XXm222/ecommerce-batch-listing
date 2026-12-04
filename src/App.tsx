@@ -14,6 +14,7 @@ import {
   Inbox,
   LoaderCircle,
   Plus,
+  FlaskConical,
   Search,
   Settings as SettingsIcon,
   Store,
@@ -51,15 +52,17 @@ import {
 import { productList } from './product-list';
 import { mergeWorkspace, applyTaskUpdate } from './workspace-state';
 import { TemplateDownload } from './TemplateDownload';
+import { SandboxTest } from './SandboxTest';
 import { Recognition, ShopEditor, ShopManagement, ShopPicker, Status } from './components';
 
-type Page = 'products' | 'shops' | 'tasks' | 'collection' | 'settings';
+type Page = 'products' | 'shops' | 'tasks' | 'collection' | 'settings' | 'sandbox';
 const pages: Record<Page, string> = {
   products: '商品资料',
   shops: '店铺管理',
   tasks: '执行记录',
   collection: '店铺商品采集',
   settings: '设置',
+  sandbox: '隔离测试',
 };
 const initial: Workspace = {
   products: [],
@@ -427,7 +430,10 @@ export default function App() {
                 },
                 {
                   title: '系统',
-                  items: [{ id: 'settings', Icon: SettingsIcon }],
+                  items: [
+                    { id: 'settings', Icon: SettingsIcon },
+                    { id: 'sandbox', Icon: FlaskConical },
+                  ],
                 },
               ] as const
             ).map((group) => (
@@ -898,6 +904,7 @@ export default function App() {
               }}
             />
           ) : null}
+          {page === 'sandbox' ? <SandboxTest /> : null}
           {page === 'shops' ? (
             <ShopManagement
               shops={data.shops}

@@ -7,6 +7,7 @@ const REPOSITORY_URL = 'https://github.com/XXm222/pdd-batch-listing';
 let douyinCategories: DouyinCategoryService | null = null;
 import { collectEnvironment, shouldAutoCheck } from './env-check';
 import { collectAppHealth } from './app-health';
+import { runSandboxTests, sandboxReportText } from './sandbox-test';
 import {
   app,
   BrowserWindow,
@@ -700,6 +701,11 @@ else {
       }, true);
       handler('browser:connection', () => bridgeSetup.start());
       handler('env:check', () => envReport());
+  // 隔离测试：临时目录 + 零网络，只证明「离线部分没坏」。需要登录态的用例会明确标成跳过。
+  handler('test:sandbox', () => runSandboxTests({ appRoot: app.getAppPath(), userDataPath: app.getPath('userData') }));
+  handler('test:sandbox-report', (report: unknown) =>
+    typeof report === 'object' && report ? sandboxReportText(report as never) : '',
+  );
       handler('app:open-repository', () => shell.openExternal(REPOSITORY_URL), true);
       handler('categories:query', async (input: unknown) => {
         const value = (input || {}) as { kind?: unknown; id?: unknown; shopId?: unknown };
