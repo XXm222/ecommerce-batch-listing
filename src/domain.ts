@@ -73,8 +73,13 @@ export const isStructuredProduct = (p: Product) =>
   ['运营模板 v2', '运营模板 v3', TAOBAO_TEMPLATE_FORMAT].includes(p.templateFormat);
 // Missing previews are a prompt, not a universal platform requirement. The
 // selected shop's current category decides whether execution needs an image.
-export const missingSkuImages = (p: Product): number[] =>
-  isTaobaoProduct(p)
+/**
+ * 规格图算不算「待补」。
+ * 拼多多表单里有规格图单元格，缺图值得提醒；抖店后台上架的规格只由规格值决定，
+ * 没有规格图这一栏，淘宝也没有，所以这两个平台不再把缺图当成待办。
+ */
+export const missingSkuImages = (p: Product, platform?: PlatformId): number[] =>
+  platform === 'douyin' || isTaobaoProduct(p)
     ? []
     : p.skus.flatMap((sku, index) =>
         sku.options?.some((option) => option.name.trim() || option.value.trim()) &&

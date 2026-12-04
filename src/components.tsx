@@ -23,6 +23,7 @@ import {
   productChanges,
   resolveShopName,
   isStructuredProduct,
+  isTaobaoProduct,
   missingSkuImages,
   shopCanLoginWithoutPassword,
   shopNeedsPassword,
@@ -144,11 +145,13 @@ const editorSections: { id: EditorSection; label: string }[] = [
 export function Recognition({
   initial,
   existing,
+  shops,
   onClose,
   onSaved,
 }: {
   initial: Product[];
   existing: Product[];
+  shops: Shop[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -170,6 +173,13 @@ export function Recognition({
   const [imageIssues, setImageIssues] = useState<string[]>([]);
   const [showImageIssues, setShowImageIssues] = useState(false);
   const p = products[index];
+  /** 这条资料要去哪家店：优先按绑定的店铺记录，其次按资料里写的店铺名。 */
+  const platformFor = (product: Product): PlatformId => {
+    const shop =
+      shops.find((s) => s.id === product.shopId) ||
+      shops.find((s) => s.name.trim() === product.expectedShop.trim());
+    return shop ? normalizePlatform(shop.platform) : isTaobaoProduct(product) ? 'taobao' : 'pdd';
+  };
   const [reviewIssues, setReviewIssues] = useState(false);
   const [closing, setClosing] = useState(false);
   const [reviewUpdates, setReviewUpdates] = useState(false);
@@ -191,7 +201,7 @@ export function Recognition({
   };
   const kept = products.filter((product) => choiceFor(product) !== 'skip');
   const missingImageCount = kept.reduce(
-    (count, product) => count + missingSkuImages(product).length,
+    (count, product) => count + missingSkuImages(product, platformFor(product)).length,
     0,
   );
   const reports = products
@@ -432,7 +442,8 @@ export function Recognition({
                     onClick={() => {
                       const next = products.findIndex(
                         (product) =>
-                          choiceFor(product) !== 'skip' && missingSkuImages(product).length,
+                          choiceFor(product) !== 'skip' &&
+                          missingSkuImages(product, platformFor(product)).length,
                       );
                       if (next >= 0) setIndex(next);
                       chooseSection('skus');
@@ -482,9 +493,11 @@ export function Recognition({
                 <strong>{item.title || '商品标题待填写'}</strong>
                 <span>{item.code || '商品编码待填写'}</span>
                 <Status
-                  complete={!problems(item).length && !missingSkuImages(item).length}
+                  complete={
+                    !problems(item).length && !missingSkuImages(item, platformFor(item)).length
+                  }
                   note={
-                    !problems(item).length && missingSkuImages(item).length
+                    !problems(item).length && missingSkuImages(item, platformFor(item)).length
                       ? '规格图待确认'
                       : undefined
                   }
@@ -524,11 +537,13 @@ export function Recognition({
                   {id === 'skus' ? (
                     <span
                       className={
-                        missingSkuImages(p).length ? 'editor-tab-count warning' : 'editor-tab-count'
+                        missingSkuImages(p, platformFor(p)).length
+                          ? 'editor-tab-count warning'
+                          : 'editor-tab-count'
                       }
                     >
-                      {missingSkuImages(p).length
-                        ? `${missingSkuImages(p).length} 缺图`
+                      {missingSkuImages(p, platformFor(p)).length
+                        ? `${missingSkuImages(p, platformFor(p)).length} 缺图`
                         : p.skus.length}
                     </span>
                   ) : null}
@@ -766,6 +781,7 @@ export function Recognition({
                 {isStructuredProduct(p) ? (
                   <SkuEditor
                     product={p}
+                    platform={platformFor(p)}
                     disabled={busy}
                     pricingFields={extraFields
                       .filter(([key]) => key === 'reference' || key === 'discount')
@@ -933,7 +949,7 @@ export function Recognition({
                   </>
                 ) : null}
               </section>
-              {!issues.length && !missingSkuImages(p).length ? (
+              {!issues.length && !missingSkuImages(p, platformFor(p)).length ? (
                 <div className="complete-note">
                   <CheckCircle2 size={16} />
                   本机检查通过，保存后可选择店铺；后台规则仍需核验。

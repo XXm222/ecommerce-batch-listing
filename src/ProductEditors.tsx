@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, ImagePlus, Trash2 } from 'lucide-react';
 import type { Asset, ImageTarget, Product, Sku } from './types';
 import { imageSizeText, isTaobaoProduct, missingSkuImages, withSkuOptions } from './domain';
+import type { PlatformId } from './platforms';
 import { RIM_OPTIONS } from './pdd-rim';
 
 export function SkuEditor({
@@ -11,8 +12,10 @@ export function SkuEditor({
   onImage,
   onPreview,
   pricingFields,
+  platform,
 }: {
   product: Product;
+  platform?: PlatformId;
   disabled: boolean;
   onChange: (skus: Sku[]) => void;
   onImage: (target: ImageTarget) => void;
@@ -20,7 +23,7 @@ export function SkuEditor({
   pricingFields?: ReactNode;
 }) {
   const helpId = useId();
-  const missingImages = missingSkuImages(product);
+  const missingImages = missingSkuImages(product, platform);
   const taobao = isTaobaoProduct(product);
   /** 到店安装开启后，后台的「价格及库存」表会多一列必填的轮辋直径，这里跟着露出来。 */
   const showRim = !taobao && Boolean(product.install);
@@ -94,7 +97,7 @@ export function SkuEditor({
               0，拼单价不能高于单买价。
             </p>
             <p>
-              规格图按目标店铺类目要求核对，可在表格内直接添加。表格里的「商品编码」是这个 SKU 在后台上架的商家编码，选填：填了按填的写，留空后台就是空的（不会拿资料页「商品编码」顶替）。天猫没有这一列，货号单独填。
+              表格里的「商品编码」是这个 SKU 在后台上架的商家编码，选填：填了按填的写，留空后台就是空的（不会拿资料页「商品编码」顶替）。天猫没有这一列，货号单独填。规格图是选填项：拼多多表单里有这一栏，腾讯/抖店后台上架不读它，留空不影响执行。
             </p>
           </div>
         </details>
@@ -104,7 +107,7 @@ export function SkuEditor({
           各组合的规格名称不一致，请先核对；修改上方名称会统一所有组合的名称，并保留每行选项。
         </p>
       ) : null}
-      {missingImages.length ? (
+      {missingImages.length && platform !== 'douyin' ? (
         <p className="sku-image-warning" role="status">
           {missingImages.length} 个组合未添加规格图，请在对应行添加；是否必填按后台类目要求。
         </p>

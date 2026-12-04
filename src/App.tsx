@@ -41,7 +41,13 @@ import { Settings } from './Settings';
 import { EnvCheckDialog } from './EnvCheck';
 import { isTaobaoProduct, lowestPrice, missingSkuImages, problems } from './domain';
 import { preflightNotice } from './product-checks';
-import { DEFAULT_PLATFORM, PLATFORM_ORDER, platformMeta, type PlatformId } from './platforms';
+import {
+  DEFAULT_PLATFORM,
+  PLATFORM_ORDER,
+  normalizePlatform,
+  platformMeta,
+  type PlatformId,
+} from './platforms';
 import { productList } from './product-list';
 import { mergeWorkspace, applyTaskUpdate } from './workspace-state';
 import { TemplateDownload } from './TemplateDownload';
@@ -706,8 +712,16 @@ export default function App() {
                       <tbody>
                         {rows.map((p) => {
                           const issues = problems(p);
-                          const missingImages = missingSkuImages(p).length;
-                          const platform = platformMeta(isTaobaoProduct(p) ? 'taobao' : 'pdd');
+                          const shopFor =
+                            data.shops.find((s) => s.id === p.shopId) ||
+                            data.shops.find((s) => s.name.trim() === p.expectedShop.trim());
+                          const target: PlatformId = shopFor
+                            ? normalizePlatform(shopFor.platform)
+                            : isTaobaoProduct(p)
+                              ? 'taobao'
+                              : 'pdd';
+                          const missingImages = missingSkuImages(p, target).length;
+                          const platform = platformMeta(target);
                           const enabled = platform.enabled;
                           const image = p.images[p.main[0]];
                           return (
@@ -1014,6 +1028,7 @@ export default function App() {
         <Recognition
           initial={pending}
           existing={data.products}
+          shops={data.shops}
           onClose={() => setPending(null)}
           onSaved={async () => {
             await refresh();
