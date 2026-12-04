@@ -211,6 +211,15 @@ export class BrowserBridge {
     }
     throw new ExecutionError('page_timeout', message);
   }
+  /** 关掉本会话的标签页。会话隔离，不会碰到别的任务的标签。 */
+  async closeTab(): Promise<void> {
+    try {
+      await this.call('close_tab', {}, 10000);
+    } catch {
+      /* 已经关了或者会话没了都不影响结论 */
+    }
+  }
+
   async ref(role: string, name: string, starts = false) {
     const nodes = flatten((await this.snapshot()).tree).filter(
       (n) => n.role === role && n.ref && (starts ? n.name?.startsWith(name) : n.name === name),

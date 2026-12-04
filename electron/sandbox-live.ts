@@ -92,11 +92,15 @@ export function compareShopIdentity(
 async function readFacts(timeoutMs: number): Promise<LiveReadFacts> {
   const bridge = new BrowserBridge('https://fxg.jinritemai.com/');
   await bridge.connect();
-  await bridge.navigate(LIST_URL, { newTab: true });
-  // 页面加载 + 站点运行时挂载大约 2~3 秒；固定等待，避免依赖桥接对原始类型的包装。
-  await delay(2600);
-  const raw = await bridge.eval<string>(READ_SCRIPT, timeoutMs);
-  return parseLiveRead(raw);
+  try {
+    await bridge.navigate(LIST_URL, { newTab: true });
+    // 页面加载 + 站点运行时挂载大约 2~3 秒；固定等待，避免依赖桥接对原始类型的包装。
+    await delay(2600);
+    const raw = await bridge.eval<string>(READ_SCRIPT, timeoutMs);
+    return parseLiveRead(raw);
+  } finally {
+    await bridge.closeTab();
+  }
 }
 
 export async function runLiveReadCheck(options: {

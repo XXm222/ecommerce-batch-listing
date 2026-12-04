@@ -140,7 +140,7 @@ export async function runDraftLifecycleCheck(input: {
       id: 'E-DRAFT',
       title: '真店建草稿',
       level: 'A',
-      status: 'pass',
+      status: created ? 'pass' : 'fail',
       detail: created
         ? `已在「${shop.name}」建出草稿 ${created}，用时 ${((Date.now() - started) / 1000).toFixed(1)} 秒`
         : '接口返回成功，但没拿到商品编号（读回通道可能没回填）',
@@ -213,6 +213,7 @@ export async function runDraftLifecycleCheck(input: {
     }
     return checks;
   } finally {
+    await bridge.closeTab();
     try {
       fs.rmSync(work, { recursive: true, force: true });
     } catch {

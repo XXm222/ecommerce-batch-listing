@@ -727,12 +727,18 @@ else {
     return runIdentityGuardCheck({ douyinShopId: shop.douyinShopId });
   }, true);
   /** 真店建草稿 → 读回 → 删除：会写后台，必须由用户在页面上确认后再触发。 */
+  let lastDraftCheckAt = 0;
   handler('test:sandbox-draft', (shopId: unknown) => {
     const id = typeof shopId === 'string' ? shopId.trim() : '';
     if (!id || id.length > 128) throw Error('先选一家抖店店铺');
     const shop = store.all<Shop>('shops').find((current) => current.id === id);
     if (!shop || normalizePlatform(shop.platform) !== 'douyin')
       throw Error('建草稿校验目前只接已保存的抖店店铺');
+    // 这一步会在后台真建草稿：即使 UI 被连点或被脚本误调，也别一次产生好几条。
+    const now = Date.now();
+    if (now - lastDraftCheckAt < 30_000)
+      throw Error('建草稿校验 30 秒内只能跑一次，避免误触产生多条草稿');
+    lastDraftCheckAt = now;
     return runDraftLifecycleCheck({ shop, directory: app.getPath('userData') });
   }, true);
   handler('test:sandbox-report', (report: unknown) =>
