@@ -149,8 +149,14 @@ export async function runDraftLifecycleCheck(input: {
 
     if (!created) return checks;
 
-    const listed = await api.listDrafts(shop, context, { size: 100 });
-    const hit = listed.rows.find((row) => row.productId === created);
+    // 列表有索引延迟：刚保存完立刻查常常是 0 条，实测 5~15 秒后才出现。
+    let listed = { total: 0, rows: [] as { productId: string; name: string; status: number }[] };
+    let hit: { productId: string; name: string; status: number } | undefined;
+    for (let attempt = 0; attempt < 8 && !hit; attempt += 1) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 2500));
+      listed = await api.listDrafts(shop, context, { size: 100 });
+      hit = listed.rows.find((row) => row.productId === created);
+    }
     checks.push({
       id: 'E-DRAFT-READ',
       title: '草稿读回核对',
@@ -158,7 +164,7 @@ export async function runDraftLifecycleCheck(input: {
       status: hit ? 'pass' : 'fail',
       detail: hit
         ? `草稿列表里读到了它，状态 ${hit.status}，名称「${hit.name}」`
-        : `草稿列表（共 ${listed.total} 条）里没找到刚建的这条`,
+        : `草稿列表（共 ${listed.total} 条）等了 20 秒仍没找到刚建的这条：可能是列表索引更慢，或草稿其实没落库`,
       evidence: hit ? `total ${listed.total} / 命中 ${hit.productId}` : `total ${listed.total}`,
     });
 
