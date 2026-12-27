@@ -29,6 +29,14 @@ import {
   planAiImageSlots,
   type OptionalTextPlanner,
 } from './ai-image-planner';
+import {
+  buildDualReferencePrompt,
+  distillProductSuiteFromImages,
+  distillStyleFromImage,
+  type DistilledStyleResult,
+  type DistilledSuiteResult,
+  type DistillVisionBackend,
+} from './ai-image-style-distill';
 import { saveImage } from './importer';
 import { sanitizeProducts } from './product-service';
 
@@ -45,6 +53,7 @@ function uniqueImageKey(existing: Record<string, Asset>, baseName: string): stri
 }
 
 export class AiImageService {
+  private activeControllers = new Set<AbortController>();
   constructor(
     private store: Store,
     private config: AiImageConfigService,
@@ -53,6 +62,7 @@ export class AiImageService {
       providerDeps?: ProviderDeps;
       imageProcessor?: ImageProcessor;
       getTextPlanner?: () => OptionalTextPlanner | undefined;
+      getVisionBackend?: () => Promise<DistillVisionBackend | undefined>;
     } = {},
   ) {}
 
@@ -88,7 +98,10 @@ export class AiImageService {
     const allAssets = new Map(this.store.all<Asset>('assets').map((a) => [a.id, a]));
 
     const referenceImages: ProviderReferenceImage[] = [];
-    for (const refId of (input.referenceAssetIds || []).slice(0, 3)) {
+    const styleRefId = String(input.styleReferenceAssetId || '').trim();
+    const maxProductRefs = styleRefId ? 2 : 3;
+    for (const refId of (input.referenceAssetIds || []).slice(0, maxProductRefs)) {
+      if (styleRefId && refId === styleRefId) continue;
       const meta = allAssets.get(refId);
       if (!meta) continue;
       try {
@@ -102,6 +115,24 @@ export class AiImageService {
         // 忽略已缺失的本地参考图文件
       }
     }
+    const productRefCount = referenceImages.length;
+    let hasStyleRef = false;
+    if (styleRefId) {
+      const styleMeta = allAssets.get(styleRefId);
+      if (styleMeta) {
+        try {
+          const bytes = await fs.readFile(path.join(assetsDir, styleMeta.id));
+          referenceImages.push({
+            bytes,
+            mimeType: styleMeta.format === 'png' ? 'image/png' : 'image/jpeg',
+            name: styleMeta.name || `style-${styleMeta.id}.jpg`,
+          });
+          hasStyleRef = true;
+        } catch {
+          // 忽略已缺失的风格参考图
+        }
+      }
+    }
 
     const promptParts = [input.slot.prompt.trim()];
     if (
@@ -111,23 +142,40 @@ export class AiImageService {
     ) {
       promptParts.push(`画面需清晰排版中文文案：「${input.slot.copyText.trim()}」`);
     }
-    const finalPrompt = promptParts.filter(Boolean).join('\n');
+    const finalPrompt = buildDualReferencePrompt(
+      promptParts.filter(Boolean).join('\n'),
+      productRefCount,
+      hasStyleRef,
+    );
 
     const start = Date.now();
-    const generated = await generateWithProvider(
-      {
-        provider: {
-          protocol: creds.protocol,
-          baseUrl: creds.baseUrl,
-          model: creds.model,
-          apiKey: creds.apiKey,
+    const controller = new AbortController();
+    this.activeControllers.add(controller);
+    let generated;
+    try {
+      generated = await generateWithProvider(
+        {
+          provider: {
+            protocol: creds.protocol,
+            baseUrl: creds.baseUrl,
+            model: creds.model,
+            apiKey: creds.apiKey,
+          },
+          prompt: finalPrompt,
+          aspectRatio: input.slot.aspectRatio,
+          referenceImages,
+          signal: controller.signal,
         },
-        prompt: finalPrompt,
-        aspectRatio: input.slot.aspectRatio,
-        referenceImages,
-      },
-      this.deps.providerDeps,
-    );
+        this.deps.providerDeps,
+      );
+    } catch (error) {
+      if (controller.signal.aborted) {
+        throw new Error('已停止生图');
+      }
+      throw error;
+    } finally {
+      this.activeControllers.delete(controller);
+    }
 
     const fileName = `ai-${input.platform}-${input.slot.id}.jpg`;
     const asset = await fitGeneratedImageToAsset(
@@ -145,6 +193,151 @@ export class AiImageService {
 
     this.store.saveAssets([asset]);
     return { asset, durationMs: Date.now() - start };
+  }
+
+  private async resolveVisionBackend(): Promise<DistillVisionBackend> {
+    let backend: DistillVisionBackend | undefined;
+    try {
+      const settings = await this.config.getSettings();
+      const active = settings.presets.find((p) => p.id === settings.activeId);
+      const geminiPreset =
+        (active?.protocol === 'gemini' && active.keySaved ? active : undefined) ||
+        settings.presets.find((p) => p.protocol === 'gemini' && p.keySaved);
+      if (geminiPreset) {
+        const creds = await this.config.resolveCredentials(geminiPreset.id);
+        backend = {
+          kind: 'gemini',
+          baseUrl: creds.baseUrl,
+          model: creds.model,
+          apiKey: creds.apiKey,
+        };
+      }
+    } catch {
+      /* 继续尝试设置里的多模态模型 */
+    }
+    if (!backend && this.deps.getVisionBackend) {
+      backend = await this.deps.getVisionBackend();
+    }
+    if (!backend) {
+      throw new Error(
+        '风格蒸馏需要视觉大模型：请先在「配置生图平台」填写 Gemini 密钥，或在「设置」中配置支持识图的 AI 模型',
+      );
+    }
+    return backend;
+  }
+
+  async distillStyle(input: {
+    assetId: string;
+    slotKind?: 'auto' | 'hero' | 'carousel' | 'detail';
+    hintName?: string;
+  }): Promise<DistilledStyleResult & { asset: Asset }> {
+    const id = String(input?.assetId || '').trim();
+    if (!id) throw new Error('请先选择一张爆款参考图');
+    const asset = this.store.all<Asset>('assets').find((a) => a.id === id);
+    if (!asset) throw new Error('找不到所选参考图，请重新上传');
+    const preview = await this.previewAsset(asset.id);
+    const backend = await this.resolveVisionBackend();
+
+    const result = await distillStyleFromImage(
+      {
+        backend,
+        imageBytes: Buffer.from(preview.base64, 'base64'),
+        mimeType: preview.mimeType,
+        slotKind: input.slotKind || 'auto',
+        hintName: input.hintName,
+      },
+      this.deps.providerDeps,
+    );
+    return { ...result, asset };
+  }
+
+  /** 对已采集/导入商品的主图 + 轮播图 + 详情图一次性整套蒸馏成可复用的爆款套图模板。 */
+  async distillProductSuite(input: { productId: string }): Promise<
+    DistilledSuiteResult & {
+      coverUrl: string;
+      sourceProductCode: string;
+      sourceProductTitle: string;
+      sampledCount: number;
+    }
+  > {
+    const productId = String(input?.productId || '').trim();
+    if (!productId) throw new Error('请选择要蒸馏的已保存商品');
+    const product = this.store.all<Product>('products').find((p) => p.id === productId);
+    if (!product) throw new Error('找不到所选商品，请刷新后重试');
+
+    // 按三层职责精准抽样最多 6 张代表图：首图 1 张 + 轮播图最多 3 张 + 详情图最多 2 张
+    const picks: { label: string; asset: Asset }[] = [];
+    const mainAssets = product.main
+      .map((name) => product.images[name])
+      .filter((a): a is Asset => Boolean(a));
+    if (mainAssets[0]) picks.push({ label: '首图(主图1)', asset: mainAssets[0] });
+    for (let i = 1; i < Math.min(mainAssets.length, 4); i += 1) {
+      picks.push({ label: `轮播图(主图${i + 1})`, asset: mainAssets[i] });
+    }
+    const detailAssets = product.detail
+      .map((name) => product.images[name])
+      .filter((a): a is Asset => Boolean(a));
+    if (detailAssets.length === 1) {
+      picks.push({ label: '详情图1', asset: detailAssets[0] });
+    } else if (detailAssets.length >= 2) {
+      picks.push({ label: '详情图(首屏)', asset: detailAssets[0] });
+      const midIdx = Math.min(
+        detailAssets.length - 1,
+        Math.max(1, Math.floor(detailAssets.length / 2)),
+      );
+      picks.push({ label: '详情图(核心卖点屏)', asset: detailAssets[midIdx] });
+    }
+
+    if (!picks.length) {
+      throw new Error('该商品没有已保存的主图或详情图，无法执行整套蒸馏');
+    }
+
+    const images: { label: string; bytes: Buffer; mimeType: 'image/png' | 'image/jpeg' }[] = [];
+    for (const item of picks) {
+      try {
+        const preview = await this.previewAsset(item.asset.id);
+        images.push({
+          label: item.label,
+          bytes: Buffer.from(preview.base64, 'base64'),
+          mimeType: preview.mimeType,
+        });
+      } catch {
+        // 忽略个别已丢失文件的图位
+      }
+    }
+    if (!images.length) {
+      throw new Error('该商品图片文件已缺失，无法执行整套蒸馏');
+    }
+
+    const backend = await this.resolveVisionBackend();
+    const distilled = await distillProductSuiteFromImages(
+      {
+        backend,
+        images,
+        productHint: product.category || product.title,
+      },
+      this.deps.providerDeps,
+    );
+
+    return {
+      ...distilled,
+      coverUrl: picks[0].asset.url || '',
+      sourceProductCode: product.code || '',
+      sourceProductTitle: product.title || '',
+      sampledCount: images.length,
+    };
+  }
+
+  cancelActiveGenerations(): { cancelled: number } {
+    let cancelled = 0;
+    for (const controller of this.activeControllers) {
+      if (!controller.signal.aborted) {
+        controller.abort();
+        cancelled += 1;
+      }
+    }
+    this.activeControllers.clear();
+    return { cancelled };
   }
 
   assetFilePath(assetId: string): string {

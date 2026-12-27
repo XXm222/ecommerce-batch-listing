@@ -55,7 +55,7 @@ import { AgentService } from './agent-service';
 import { CategoryAttributeAgent, CategoryRecipeStore } from './category-attribute-agent';
 import { AiImageConfigService } from './ai-image-config';
 import { AiImageService } from './ai-image-service';
-import { testProviderConnection } from './ai-image-providers';
+import { probeProviderModels, testProviderConnection } from './ai-image-providers';
 import { ModelClient } from './model-client';
 import { BridgeSetup, ensureBrowserReady, stageBridgeRuntime } from './bridge-setup';
 import {
@@ -66,7 +66,20 @@ import {
   setDefaultBitBrowserApiUrl,
 } from './bitbrowser-client';
 import { exportBrowserExtension } from './browser-installation';
-import { exportProductFiles, productWorkbookTemplate } from './workbook-export';
+import {
+  exportCategoryAdaptedTemplate,
+  exportProductFiles,
+  productWorkbookTemplate,
+} from './workbook-export';
+import { CategoryAdaptationStore } from './category-adaptation';
+import { mapCategoryAttributesWithAgent } from './category-agent-mapper';
+import { CopilotService } from './copilot-service';
+import {
+  buildSanitizedDiagnosticBundle,
+  DIAGNOSTIC_UPLOAD_SETTING_ID,
+  uploadDiagnosticBundle,
+  validateDiagnosticUploadUrl,
+} from './diagnostic-bundle';
 import { ShopCollector } from './shop-collector';
 import { TaobaoCollector } from './platforms/taobao-collector';
 import { DouyinCollector } from './douyin-collector';
@@ -83,7 +96,11 @@ import type {
   AiImageGenerateSlotRequest,
   AiImagePlanRequest,
   Asset,
+  CopilotAttachedAsset,
+  CopilotChatMessage,
+  DiagnosticBundle,
   ImageProviderPresetInput,
+  PlatformId,
   Product,
   Shop,
   ShopInput,
@@ -364,11 +381,15 @@ async function autoEnvCheck() {
   } catch {}
 }
 async function createWindow() {
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const width = Math.max(1200, Math.min(1480, workArea.width - 40));
+  const height = Math.max(760, Math.min(960, workArea.height - 40));
   window = new BrowserWindow({
-    width: 1320,
-    height: 900,
-    minWidth: 1024,
-    minHeight: 680,
+    width,
+    height,
+    minWidth: 1080,
+    minHeight: 700,
+    center: true,
     title: apiDraftPreview ? '电商批量上架助手 · API试用版' : '电商批量上架助手',
     icon: resource('icon.png'),
     backgroundColor: '#f5f5f6',
@@ -469,6 +490,17 @@ else {
       };
       const decryptSettingSecret = async (secret: string) =>
         (await safeStorage.decryptStringAsync(Buffer.from(secret, 'base64'))).result;
+      const categoryAdaptation = new CategoryAdaptationStore(store);
+      const getAgentModelClient = async () => {
+        const row = store.setting<{ baseUrl?: string; model?: string }>('agent');
+        if (!row?.value?.baseUrl || !row?.value?.model || !row.secret) return null;
+        const apiKey = await decryptSettingSecret(row.secret);
+        return new ModelClient({
+          baseUrl: row.value.baseUrl,
+          model: row.value.model,
+          apiKey,
+        });
+      };
       const categoryRecipes = new CategoryRecipeStore(app.getPath('userData'));
       const categoryAgent = new CategoryAttributeAgent(categoryRecipes, async () => {
         const row = store.setting<{
@@ -562,6 +594,17 @@ else {
               });
               return client.complete(messages, tools, signal);
             },
+          };
+        },
+        getVisionBackend: async () => {
+          const row = store.setting<{ baseUrl?: string; model?: string }>('agent');
+          if (!row?.value?.baseUrl || !row?.value?.model || !row.secret) return undefined;
+          const apiKey = await decryptSettingSecret(row.secret);
+          return {
+            kind: 'openai_chat',
+            baseUrl: row.value.baseUrl,
+            model: row.value.model,
+            apiKey,
           };
         },
       });
@@ -1672,6 +1715,7 @@ else {
       handler('agent:config', () => agent.config());
       handler('agent:save', (input: AgentConfigInput) => agent.save(input), true);
       handler('agent:test', (input: AgentConfigInput) => agent.test(input));
+      handler('agent:probeModels', (input: AgentConfigInput) => agent.probeModels(input));
       handler('categoryRecipes:list', () => categoryRecipes.list());
       handler(
         'categoryRecipes:detail',
@@ -1769,6 +1813,305 @@ else {
           apiKey: creds.apiKey,
         });
       });
+      handler('aiImage:configProbeModels', async (input: ImageProviderPresetInput) => {
+        const creds = await aiImageConfig.resolveCredentials(input?.id, {
+          ...input,
+          model: input?.model?.trim() || 'probe-placeholder',
+        });
+        return probeProviderModels({
+          protocol: creds.protocol,
+          baseUrl: creds.baseUrl,
+          apiKey: creds.apiKey,
+          purpose: 'image',
+        });
+      });
+      handler('category:listProfiles', (filter?: { platform?: PlatformId; shopId?: string }) =>
+        categoryAdaptation.list(
+          filter
+            ? {
+                ...(filter.platform ? { platform: normalizePlatform(filter.platform) } : {}),
+                ...(filter.shopId ? { shopId: String(filter.shopId) } : {}),
+              }
+            : undefined,
+        ),
+      );
+      handler(
+        'category:deleteProfile',
+        (id: string) => categoryAdaptation.remove(String(id || '')),
+        true,
+      );
+      const probeAndAdaptCategory = async (input: {
+        shopId: string;
+        category: string;
+        sampleTitle?: string;
+        useAgent?: boolean;
+      }) => {
+        const shop = store.all<Shop>('shops').find((s) => s.id === String(input?.shopId || ''));
+        if (!shop) throw new Error('请选择一个已配置的店铺');
+        const catText = String(input?.category || '').trim();
+        if (!catText) throw new Error('请填写要适配的目标类目名称或路径');
+        const runtime = platforms.forShop(shop);
+        if (!runtime.probeCategorySchema) {
+          throw new Error(
+            `当前平台（${platformMeta(shop.platform).label}）暂未开放一键类目探测，后续版本补齐`,
+          );
+        }
+        const probed = await runtime.probeCategorySchema(shop, catText);
+        let defaultValues: Record<string, string> = {};
+        let unresolved: { name: string; reason: string }[] = [];
+        let source: 'probe' | 'agent' = 'probe';
+        if (input?.useAgent !== false && probed.properties.some((p) => p.required)) {
+          const client = await getAgentModelClient();
+          if (client) {
+            const requiredSpecs = probed.properties.filter((p) => p.required);
+            const mapped = await mapCategoryAttributesWithAgent({
+              product: {
+                title: String(input?.sampleTitle || probed.categoryPath).trim(),
+                category: probed.categoryPath,
+                brand: '无品牌',
+                material: '',
+                audience: '',
+                foldable: '',
+                skus: [{ spec: '默认规格', group: '99', single: '119', stock: '100' }],
+                attributes: [],
+              },
+              categoryPath: probed.categoryPath,
+              missingSpecs: requiredSpecs,
+              modelClient: client,
+            });
+            defaultValues = mapped.mappings;
+            unresolved = mapped.unresolved;
+            if (Object.keys(defaultValues).length) source = 'agent';
+          }
+        }
+        const profile = categoryAdaptation.upsert({
+          platform: normalizePlatform(shop.platform),
+          shopId: shop.id,
+          shopName: shop.name,
+          categoryPath: probed.categoryPath,
+          catId: probed.catId,
+          freightTemplates: probed.freightTemplates,
+          shippingDefault: '48小时内发货',
+          properties: probed.properties,
+          defaultValues,
+          source,
+        });
+        return {
+          profile,
+          mappedCount: Object.keys(defaultValues).length,
+          unresolved,
+        };
+      };
+      const copilotService = new CopilotService({
+        store,
+        adaptationStore: categoryAdaptation,
+        getModelClient: async () => {
+          const row = store.setting<{ baseUrl?: string; model?: string }>('agent');
+          if (!row?.value?.baseUrl || !row?.value?.model || !row.secret) return null;
+          const apiKey = await decryptSettingSecret(row.secret);
+          const client = new ModelClient({
+            baseUrl: row.value.baseUrl,
+            model: row.value.model,
+            apiKey,
+          });
+          return {
+            modelName: row.value.model,
+            complete: (m, t, s, o) => client.complete(m, t, s, o),
+          };
+        },
+        probeAndAdaptCategory,
+        getVisionBackend: async () => {
+          try {
+            const settings = await aiImageConfig.getSettings();
+            const active = settings.presets.find((p) => p.id === settings.activeId);
+            const geminiPreset =
+              (active?.protocol === 'gemini' && active.keySaved ? active : undefined) ||
+              settings.presets.find((p) => p.protocol === 'gemini' && p.keySaved);
+            if (geminiPreset) {
+              const creds = await aiImageConfig.resolveCredentials(geminiPreset.id);
+              return {
+                kind: 'gemini',
+                baseUrl: creds.baseUrl,
+                model: creds.model,
+                apiKey: creds.apiKey,
+              };
+            }
+          } catch {
+            // 回退到设置页的 Agent 多模态模型
+          }
+          const row = store.setting<{ baseUrl?: string; model?: string }>('agent');
+          if (!row?.value?.baseUrl || !row?.value?.model || !row.secret) return null;
+          const apiKey = await decryptSettingSecret(row.secret);
+          return {
+            kind: 'openai_chat',
+            baseUrl: row.value.baseUrl,
+            model: row.value.model,
+            apiKey,
+          };
+        },
+        importImageFiles: (filePaths) => aiImageService.importImageFiles(filePaths),
+      });
+      handler(
+        'category:probeAndAdapt',
+        (input: { shopId: string; category: string; sampleTitle?: string; useAgent?: boolean }) =>
+          probeAndAdaptCategory(input),
+      );
+      handler(
+        'copilot:chat',
+        (input: { messages: CopilotChatMessage[]; attachedAssets?: CopilotAttachedAsset[] }) =>
+          copilotService.chat(input),
+      );
+      handler(
+        'copilot:createAndStartTask',
+        async (input: { productId: string; shopId: string }) => {
+          const shopId = String(input?.shopId || '').trim();
+          const productId = String(input?.productId || '').trim();
+          const targetShop = store.all<Shop>('shops').find((s) => s.id === shopId);
+          if (!targetShop) throw new Error('找不到目标店铺，请检查店铺管理');
+          await requireBrowser(targetShop.platform, targetShop);
+          guardAgent();
+          if (runner.isShopBusy(targetShop.id, targetShop)) {
+            throw new Error(
+              targetShop.browserProfile?.provider === 'bitbrowser'
+                ? `店铺「${targetShop.name}」正在执行，请等待该店铺当前批次结束`
+                : '已连接浏览器正在执行，请等待当前任务结束',
+            );
+          }
+          const taskIds = prepareTasks(store, { shopId: targetShop.id, productIds: [productId] });
+          runner.start(taskIds);
+          return { workspace: workspace(), taskIds };
+        },
+        true,
+      );
+      handler('copilot:pickFolder', async () => {
+        const selected = await dialog.showOpenDialog(window!, {
+          title: '选择要智能整理的商品素材文件夹',
+          properties: ['openDirectory'],
+        });
+        if (selected.canceled || !selected.filePaths.length) return null;
+        return selected.filePaths[0];
+      });
+      handler('copilot:resolveDroppedPaths', async (paths: unknown) => {
+        if (!Array.isArray(paths)) return { folders: [], imageAssets: [] };
+        const folders: string[] = [];
+        const imagePaths: string[] = [];
+        for (const raw of paths) {
+          if (typeof raw !== 'string' || !raw.trim()) continue;
+          try {
+            const st = fs.statSync(raw);
+            if (st.isDirectory()) folders.push(raw);
+            else if (st.isFile() && /\.(png|jpe?g|webp)$/i.test(raw)) imagePaths.push(raw);
+          } catch {
+            // 忽略无效路径
+          }
+        }
+        const imageAssets = imagePaths.length
+          ? await aiImageService.importImageFiles(imagePaths.slice(0, 10))
+          : [];
+        return { folders: folders.slice(0, 3), imageAssets };
+      });
+      handler('category:exportTemplate', async (profileId: string) => {
+        const profile = categoryAdaptation.list().find((p) => p.id === String(profileId || ''));
+        if (!profile) throw new Error('找不到对应的类目适配档案');
+        const templateName =
+          profile.platform === 'taobao'
+            ? '淘宝商品资料模板.xlsx'
+            : profile.platform === 'douyin'
+              ? '抖店商品资料模板.xlsx'
+              : '商品资料模板.xlsx';
+        const baseTemplate = resource('templates', templateName);
+        if (!fs.existsSync(baseTemplate)) throw new Error(`安装包缺少底板模板：${templateName}`);
+        const leaf = (profile.categoryPath.split('>').at(-1) || '类目')
+          .replace(/[\\/:*?"<>|\s]+/g, '-')
+          .slice(0, 30);
+        const shopTag = (profile.shopName || profile.platform)
+          .replace(/[\\/:*?"<>|\s]+/g, '-')
+          .slice(0, 20);
+        const saveRes = await dialog.showSaveDialog(window!, {
+          title: '导出店铺类目专属标准 Excel 上传模板',
+          defaultPath: path.join(app.getPath('downloads'), `${shopTag}-${leaf}-标准上传模板.xlsx`),
+          filters: [{ name: 'Excel', extensions: ['xlsx'] }],
+        });
+        if (saveRes.canceled || !saveRes.filePath) return { canceled: true };
+        const bytes = await exportCategoryAdaptedTemplate(profile, baseTemplate, assetsDir());
+        fs.writeFileSync(saveRes.filePath, bytes);
+        return { canceled: false, filePath: saveRes.filePath };
+      });
+      handler('diagnostic:configGet', () => {
+        const row = store.setting<{ endpointUrl?: string; updatedAt?: string }>(
+          DIAGNOSTIC_UPLOAD_SETTING_ID,
+        );
+        return {
+          endpointUrl: String(row?.value?.endpointUrl || ''),
+          updatedAt: row?.value?.updatedAt,
+        };
+      });
+      handler(
+        'diagnostic:configSave',
+        (input: { endpointUrl?: string }) => {
+          const raw = String(input?.endpointUrl || '').trim();
+          const endpointUrl = raw ? validateDiagnosticUploadUrl(raw) : '';
+          const updatedAt = new Date().toISOString();
+          store.saveSetting(DIAGNOSTIC_UPLOAD_SETTING_ID, { endpointUrl, updatedAt }, '');
+          return { endpointUrl, updatedAt };
+        },
+        true,
+      );
+      handler(
+        'diagnostic:build',
+        (input: {
+          taskId?: string;
+          platform?: PlatformId;
+          categoryPath?: string;
+          userNote?: string;
+        }) => {
+          const task = input?.taskId
+            ? store.all<Task>('tasks').find((t) => t.id === String(input.taskId))
+            : undefined;
+          const shop = task
+            ? store.all<Shop>('shops').find((s) => s.id === task.shopId)
+            : undefined;
+          const platform = normalizePlatform(input?.platform || shop?.platform || 'pdd');
+          const catPath = String(
+            input?.categoryPath || task?.productSnapshot?.category || '',
+          ).trim();
+          const profile = catPath
+            ? categoryAdaptation.find(platform, shop?.id || '', catPath)
+            : undefined;
+          return buildSanitizedDiagnosticBundle({
+            appVersion: app.getVersion(),
+            platform,
+            task: task || null,
+            categoryPath: catPath || profile?.categoryPath || '',
+            catId: profile?.catId,
+            propertySpecs: profile?.properties || [],
+            userNote: input?.userNote,
+          });
+        },
+      );
+      handler('diagnostic:export', async (bundle: DiagnosticBundle) => {
+        if (!bundle || typeof bundle !== 'object') throw new Error('诊断包内容无效');
+        const ts = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const saveRes = await dialog.showSaveDialog(window!, {
+          title: '导出脱敏诊断包（JSON）',
+          defaultPath: path.join(
+            app.getPath('downloads'),
+            `diagnostic-${bundle.platform || 'app'}-${ts}.json`,
+          ),
+          filters: [{ name: 'JSON', extensions: ['json'] }],
+        });
+        if (saveRes.canceled || !saveRes.filePath) return { canceled: true };
+        fs.writeFileSync(saveRes.filePath, JSON.stringify(bundle, null, 2), 'utf8');
+        return { canceled: false, filePath: saveRes.filePath };
+      });
+      handler(
+        'diagnostic:upload',
+        async (input: { bundle: DiagnosticBundle; endpointUrl?: string }) => {
+          const saved = store.setting<{ endpointUrl?: string }>(DIAGNOSTIC_UPLOAD_SETTING_ID);
+          const url = String(input?.endpointUrl || saved?.value?.endpointUrl || '').trim();
+          return uploadDiagnosticBundle(input.bundle, url);
+        },
+      );
       handler('aiImage:pickRefImages', async () => {
         const selected = await dialog.showOpenDialog(window!, {
           title: '选择产品实拍参考图（最多 5 张）',
@@ -1809,6 +2152,18 @@ else {
       handler('aiImage:generateSlot', (input: AiImageGenerateSlotRequest) =>
         aiImageService.generateSlot(input),
       );
+      handler(
+        'aiImage:distillStyle',
+        (input: {
+          assetId: string;
+          slotKind?: 'auto' | 'hero' | 'carousel' | 'detail';
+          hintName?: string;
+        }) => aiImageService.distillStyle(input),
+      );
+      handler('aiImage:distillProductSuite', (input: { productId: string }) =>
+        aiImageService.distillProductSuite(input),
+      );
+      handler('aiImage:cancel', () => aiImageService.cancelActiveGenerations());
       handler(
         'aiImage:commitProduct',
         (input: AiImageCommitRequest) => {

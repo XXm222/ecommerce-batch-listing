@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import JSZip from 'jszip';
-import { BrowserBridge } from '../browser-bridge';
+import { BrowserBridge, delay } from '../browser-bridge';
 import { ExecutionError } from '../execution';
 import { saveImage } from '../importer';
 import { exportProductWorkbook } from '../workbook-export';
@@ -405,6 +405,108 @@ export function extractTaobaoListFromJson(payload: unknown): {
   return { items: [...items.values()], total };
 }
 
+export type TaobaoCollectedSku = {
+  props: string[];
+  price: string;
+  qty: string;
+  code?: string;
+};
+
+const skuIdentityKey = (sku: { props?: string[] }) =>
+  (sku.props || [])
+    .map((p) =>
+      String(p || '')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean)
+    .join('\u0001');
+
+/**
+ * 合并 DOM 采集与网络抓包采集到的 SKU 列表：
+ * - 淘宝/天猫编辑页的 SKU 表常为虚拟滚动，可视区只渲染十几行；不能只要 domSkus 非空就丢弃更全的 netSkus。
+ * - 优先保留条数更全的一侧为主序，并用另一侧补齐缺失的 price / qty / code。
+ */
+export function mergeTaobaoCollectedSkus(
+  domSkus: TaobaoCollectedSku[] = [],
+  netSkus: TaobaoCollectedSku[] = [],
+): TaobaoCollectedSku[] {
+  const clean = (list: TaobaoCollectedSku[]) =>
+    (list || [])
+      .filter(
+        (s) => s && (s.props?.length || String(s.price || '').trim() || String(s.qty || '').trim()),
+      )
+      .map((s) => ({
+        props: (s.props || [])
+          .map((p) =>
+            String(p || '')
+              .replace(/\s+/g, ' ')
+              .trim(),
+          )
+          .filter(Boolean),
+        price: String(s.price ?? '').trim(),
+        qty: String(s.qty ?? '').trim(),
+        ...(s.code ? { code: String(s.code).trim() } : {}),
+      }));
+
+  const dom = clean(domSkus);
+  const net = clean(netSkus);
+  if (!dom.length) return net;
+  if (!net.length) return dom;
+
+  const primary = net.length > dom.length ? net : dom;
+  const secondary = net.length > dom.length ? dom : net;
+  const byKey = new Map<string, TaobaoCollectedSku>();
+  for (const s of secondary) {
+    const key = skuIdentityKey(s);
+    if (key && !byKey.has(key)) byKey.set(key, s);
+  }
+  const seenKeys = new Set<string>();
+  const merged: TaobaoCollectedSku[] = primary.map((s) => {
+    const key = skuIdentityKey(s);
+    if (key) seenKeys.add(key);
+    const extra = key ? byKey.get(key) : undefined;
+    if (!extra) return s;
+    return {
+      props: s.props.length ? s.props : extra.props,
+      price: s.price || extra.price,
+      qty: s.qty !== '' ? s.qty : extra.qty,
+      ...(s.code || extra.code ? { code: s.code || extra.code } : {}),
+    };
+  });
+  for (const s of secondary) {
+    const key = skuIdentityKey(s);
+    if (key && !seenKeys.has(key)) {
+      seenKeys.add(key);
+      merged.push(s);
+    }
+  }
+  return merged;
+}
+
+/** 读取当前可见的 SKU 表格行及虚拟滚动容器状态（配合节点侧分步滚动，避免依赖 eval await）。 */
+const READ_VISIBLE_SKU_SLICE = script(
+  `const root=document.getElementById('sell-field-sku');if(!root)return JSON.stringify({rows:[],scroll:null});` +
+    `const readRows=()=>[...root.querySelectorAll('table tbody tr')].map(tr=>({` +
+    `props:[...tr.querySelectorAll('td.is-sale-prop')].map(td=>(td.innerText||'').replace(/\\s+/g,' ').trim()).filter(Boolean),` +
+    `price:tr.querySelector('td.sell-sku-cell-money input')?.value??'',` +
+    `qty:tr.querySelector('td.sell-sku-cell-number input')?.value??'',` +
+    `code:tr.querySelector('td.sell-sku-cell-outerId input,td[class*="outer"] input')?.value??''` +
+    `})).filter(r=>r.props.length||r.price||r.qty);` +
+    `const scrollers=[...root.querySelectorAll('*')].filter(el=>{if(!shown(el))return false;const st=getComputedStyle(el);return /(auto|scroll)/.test(st.overflowY)&&el.scrollHeight>el.clientHeight+8;})` +
+    `.sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));` +
+    `const sc=scrollers[0]||null;` +
+    `return JSON.stringify({rows:readRows(),scroll:sc?{top:sc.scrollTop,height:sc.scrollHeight,client:sc.clientHeight}:null});`,
+);
+
+const STEP_SKU_SCROLL = (nextTop: number) =>
+  script(
+    `const root=document.getElementById('sell-field-sku');if(!root)return false;` +
+      `const scrollers=[...root.querySelectorAll('*')].filter(el=>{if(!shown(el))return false;const st=getComputedStyle(el);return /(auto|scroll)/.test(st.overflowY)&&el.scrollHeight>el.clientHeight+8;})` +
+      `.sort((a,b)=>(b.scrollHeight-b.clientHeight)-(a.scrollHeight-a.clientHeight));` +
+      `const sc=scrollers[0];if(!sc)return false;sc.scrollTop=${Math.max(0, Math.round(nextTop))};sc.dispatchEvent(new Event('scroll'));return true;`,
+  );
+
 type CapturedItemData = {
   title?: string;
   code?: string;
@@ -442,7 +544,7 @@ export function extractTaobaoItemFromJson(
   let fallbackTitle = '';
 
   const walk = (node: unknown, depth: number) => {
-    if (!node || typeof node !== 'object' || depth > 9 || visited.has(node)) return;
+    if (!node || typeof node !== 'object' || depth > 12 || visited.has(node)) return;
     visited.add(node);
     if (Array.isArray(node)) {
       for (const el of node) walk(el, depth + 1);
@@ -503,8 +605,22 @@ export function extractTaobaoItemFromJson(
         if (norm) detailUrls.add(norm);
       }
     }
-    if (Array.isArray(obj.skuList) || Array.isArray(obj.skus)) {
-      const list = (obj.skuList || obj.skus) as unknown[];
+    const skuCandidateList =
+      (Array.isArray(obj.skuList) && obj.skuList) ||
+      (Array.isArray(obj.skus) && obj.skus) ||
+      (Array.isArray(obj.skuData) && obj.skuData) ||
+      (Array.isArray(obj.dataSource) &&
+        obj.dataSource.some(
+          (row) =>
+            row &&
+            typeof row === 'object' &&
+            ('skuPrice' in (row as Record<string, unknown>) ||
+              'skuQuantity' in (row as Record<string, unknown>) ||
+              'skuOuterId' in (row as Record<string, unknown>)),
+        ) &&
+        obj.dataSource);
+    if (skuCandidateList) {
+      const list = skuCandidateList as unknown[];
       for (const rawSku of list) {
         if (!rawSku || typeof rawSku !== 'object') continue;
         const s = rawSku as Record<string, unknown>;
@@ -867,6 +983,71 @@ export class TaobaoCollector {
     }
   }
 
+  /** 针对淘宝/天猫编辑页的虚拟滚动 SKU 表，分步滚动采集并按规格去重汇总全部行。 */
+  private async collectAllVisibleSkuRows(
+    initialRows: TaobaoCollectedSku[],
+  ): Promise<TaobaoCollectedSku[]> {
+    const collected = new Map<string, TaobaoCollectedSku>();
+    const addRows = (rows: TaobaoCollectedSku[]) => {
+      for (const row of rows || []) {
+        const key = skuIdentityKey(row);
+        if (!key) continue;
+        const prev = collected.get(key);
+        if (!prev) {
+          collected.set(key, {
+            props: row.props || [],
+            price: String(row.price ?? '').trim(),
+            qty: String(row.qty ?? '').trim(),
+            ...(row.code ? { code: String(row.code).trim() } : {}),
+          });
+        } else {
+          if (!prev.price && row.price) prev.price = String(row.price).trim();
+          if ((!prev.qty || prev.qty === '0') && row.qty) prev.qty = String(row.qty).trim();
+          if (!prev.code && row.code) prev.code = String(row.code).trim();
+        }
+      }
+    };
+    addRows(initialRows);
+    try {
+      const firstRaw = await this.bridge.eval<string>(READ_VISIBLE_SKU_SLICE);
+      const first = JSON.parse(firstRaw || '{}') as {
+        rows?: TaobaoCollectedSku[];
+        scroll?: { top: number; height: number; client: number } | null;
+      };
+      addRows(first.rows || []);
+      if (!first.scroll || first.scroll.height <= first.scroll.client + 8) {
+        return collected.size ? [...collected.values()] : initialRows;
+      }
+      let top = first.scroll.top;
+      const step = Math.max(180, Math.floor(first.scroll.client * 0.75));
+      for (let i = 0; i < 40; i += 1) {
+        this.guard();
+        const nextTop = top + step;
+        const moved = await this.bridge.eval<boolean>(STEP_SKU_SCROLL(nextTop));
+        if (!moved) break;
+        await delay(120);
+        const sliceRaw = await this.bridge.eval<string>(READ_VISIBLE_SKU_SLICE);
+        const slice = JSON.parse(sliceRaw || '{}') as {
+          rows?: TaobaoCollectedSku[];
+          scroll?: { top: number; height: number; client: number } | null;
+        };
+        addRows(slice.rows || []);
+        if (!slice.scroll) break;
+        if (
+          slice.scroll.top <= top ||
+          slice.scroll.top + slice.scroll.client >= slice.scroll.height - 2
+        ) {
+          break;
+        }
+        top = slice.scroll.top;
+      }
+      await this.bridge.eval<boolean>(STEP_SKU_SCROLL(0)).catch(() => false);
+    } catch {
+      /* 虚拟滚动扫描失败不影响已读取到的初始 SKU 与网络抓包合并 */
+    }
+    return collected.size ? [...collected.values()] : initialRows;
+  }
+
   /** 下载图片并转成 JPEG，登记为可嵌入 Excel 的资产。 */
   private async fetchImage(
     url: string,
@@ -984,7 +1165,14 @@ export class TaobaoCollector {
     if (!domRaw) {
       throw Error(lastPageError ? `商品编辑页未加载（${lastPageError}）` : '商品编辑页未加载');
     }
+    const domSkus = domRaw.__fromNetwork
+      ? ((domRaw.skus || []) as TaobaoCollectedSku[])
+      : await this.collectAllVisibleSkuRows((domRaw.skus || []) as TaobaoCollectedSku[]);
     const netRaw = domRaw.__fromNetwork ? domRaw : await this.captureNetworkItem(goods.goodsId);
+    const mergedSkus = mergeTaobaoCollectedSkus(
+      domSkus,
+      (netRaw?.skus || []) as TaobaoCollectedSku[],
+    );
     const raw: Record<string, any> = {
       ...domRaw,
       title: domRaw.title || netRaw?.title || goods.title,
@@ -998,7 +1186,7 @@ export class TaobaoCollector {
       detail: (domRaw.detail?.length ? domRaw.detail : netRaw?.detail) || [],
       threeToFour: domRaw.threeToFour || [],
       whiteBg: domRaw.whiteBg || [],
-      skus: (domRaw.skus?.length ? domRaw.skus : netRaw?.skus) || [],
+      skus: mergedSkus,
     };
 
     const warnings: string[] = [];

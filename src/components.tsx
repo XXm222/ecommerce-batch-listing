@@ -16,9 +16,11 @@ import {
   Globe,
   Link2,
   Play,
+  Sparkles,
 } from 'lucide-react';
 import type {
   Asset,
+  BitBrowserListResult,
   BitBrowserProfileInfo,
   ImageTarget,
   Product,
@@ -29,6 +31,7 @@ import type {
   ShopListingPriceMode,
   ShopListingRule,
   ShopMainImageOrder,
+  Workspace,
 } from './types';
 import {
   adjustPriceByRule,
@@ -1242,6 +1245,7 @@ export function Recognition({
 export function ShopManagement({
   shops,
   selectedId,
+  bitStatus,
   onSelect,
   onAdd,
   onEdit,
@@ -1250,10 +1254,13 @@ export function ShopManagement({
   onBindBrowser,
   onOpenBrowser,
   onManageBrowsers,
+  onWorkspaceUpdated,
+  onNotice,
   disabled,
 }: {
   shops: Shop[];
   selectedId: string;
+  bitStatus?: BitBrowserListResult | null;
   onSelect: (id: string) => void;
   onAdd: (platform: PlatformId) => void;
   onEdit: (shop: Shop) => void;
@@ -1262,6 +1269,8 @@ export function ShopManagement({
   onBindBrowser?: (shop: Shop) => void;
   onOpenBrowser?: (shop: Shop) => void;
   onManageBrowsers?: () => void;
+  onWorkspaceUpdated?: (next: Workspace) => void;
+  onNotice?: (text: string) => void;
   disabled: boolean;
 }) {
   const [search, setSearch] = useState('');
@@ -1269,6 +1278,10 @@ export function ShopManagement({
   const [removingShop, setRemovingShop] = useState<Shop | null>(null);
   const [removingBusy, setRemovingBusy] = useState(false);
   const [removeError, setRemoveError] = useState('');
+  const [bitImportOpen, setBitImportOpen] = useState(false);
+  const [bitSelectedIds, setBitSelectedIds] = useState<string[]>([]);
+  const [bitImporting, setBitImporting] = useState(false);
+  const [bitImportError, setBitImportError] = useState('');
   const [platform, setPlatform] = useState<PlatformId>(() =>
     normalizePlatform(shops.find((shop) => shop.id === selectedId)?.platform),
   );
@@ -1371,6 +1384,26 @@ export function ShopManagement({
                   </button>
                 ) : null}
               </label>
+              {bitStatus?.available && bitStatus.profiles.length > 0 && meta.enabled ? (
+                <button
+                  className="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    const boundIds = new Set(
+                      all.map((s) => s.browserProfile?.profileId).filter(Boolean),
+                    );
+                    const unbound = bitStatus.profiles
+                      .filter((p) => p.cdpSupported && !boundIds.has(p.id))
+                      .map((p) => p.id);
+                    setBitSelectedIds(unbound);
+                    setBitImportError('');
+                    setBitImportOpen(true);
+                  }}
+                >
+                  <Sparkles size={15} strokeWidth={1.75} />
+                  从比特一键导入（{bitStatus.profiles.length}）
+                </button>
+              ) : null}
               <button
                 className="button primary"
                 disabled={disabled || !meta.enabled}
@@ -1406,21 +1439,27 @@ export function ShopManagement({
                 <tbody>
                   {visible.map((shop) => {
                     const boundId = shop.douyinShopId || (shop.mallId ? String(shop.mallId) : '');
+                    const bitBrowserSession =
+                      !shop.credentialsSaved &&
+                      Boolean(shop.browserProfile?.profileId) &&
+                      shop.loginMode === 'sms';
                     const canLogin =
                       meta.enabled &&
                       (shop.credentialsSaved ||
+                        bitBrowserSession ||
                         shopCanLoginWithoutPassword(
                           String(shop.platform || ''),
                           shop.account,
                           shop.loginMode,
                         ));
                     const smsMode =
-                      !shop.credentialsSaved &&
-                      shopCanLoginWithoutPassword(
-                        String(shop.platform || ''),
-                        shop.account,
-                        shop.loginMode,
-                      );
+                      bitBrowserSession ||
+                      (!shop.credentialsSaved &&
+                        shopCanLoginWithoutPassword(
+                          String(shop.platform || ''),
+                          shop.account,
+                          shop.loginMode,
+                        ));
                     return (
                       <tr
                         key={shop.id}
@@ -1505,9 +1544,11 @@ export function ShopManagement({
                             <ShieldCheck size={13} strokeWidth={1.75} />
                             {shop.credentialsSaved
                               ? '密码已保存'
-                              : smsMode
-                                ? '短信登录 · 浏览器态'
-                                : '待补充密码'}
+                              : bitBrowserSession
+                                ? '比特窗口 · 免密浏览器态'
+                                : smsMode
+                                  ? '短信登录 · 浏览器态'
+                                  : '待补充密码'}
                           </span>
                         </td>
                         <td className="align-right" onClick={(e) => e.stopPropagation()}>
@@ -1670,6 +1711,126 @@ export function ShopManagement({
             <span>删除店铺</span>
           </button>
         </div>
+      ) : null}
+      {bitImportOpen && bitStatus?.available ? (
+        <Modal
+          title={`从比特浏览器一键导入${meta.label}店铺`}
+          subtitle="勾选要绑定的比特窗口，免填密码，直接复用各窗口独立登录态。"
+          onClose={() => setBitImportOpen(false)}
+          busy={bitImporting}
+          footer={
+            <>
+              <span className="footer-note">已选 {bitSelectedIds.length} 个窗口</span>
+              <div className="button-group">
+                <button
+                  type="button"
+                  className="button"
+                  disabled={bitImporting}
+                  onClick={() => setBitImportOpen(false)}
+                >
+                  取消
+                </button>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={bitImporting || bitSelectedIds.length === 0}
+                  onClick={async () => {
+                    setBitImporting(true);
+                    setBitImportError('');
+                    let latestWs: Workspace | null = null;
+                    let importedCount = 0;
+                    const errors: string[] = [];
+                    try {
+                      for (const pid of bitSelectedIds) {
+                        const prof = bitStatus.profiles.find((p) => p.id === pid);
+                        if (!prof) continue;
+                        const cleanName = (prof.name || `比特窗口#${prof.seq}`).trim().slice(0, 40);
+                        const acc = `bit_${prof.seq}_${prof.id.slice(0, 6)}`;
+                        try {
+                          latestWs = await window.desktop.saveShop({
+                            platform,
+                            name: cleanName,
+                            account: acc,
+                            password: '',
+                            loginMode: 'sms',
+                            browserProfile: {
+                              provider: 'bitbrowser',
+                              profileId: prof.id,
+                              profileSeq: prof.seq,
+                              profileName: prof.name,
+                              apiUrl: bitStatus.apiUrl,
+                            },
+                          });
+                          importedCount += 1;
+                        } catch (e) {
+                          errors.push(`${cleanName}：${(e as Error).message}`);
+                        }
+                      }
+                      if (latestWs) onWorkspaceUpdated?.(latestWs);
+                      if (importedCount > 0) {
+                        onNotice?.(
+                          `已从比特一键导入 ${importedCount} 家${meta.label}店铺（免密码浏览器态）`,
+                        );
+                      }
+                      if (errors.length) {
+                        setBitImportError(errors.slice(0, 3).join('；'));
+                      } else {
+                        setBitImportOpen(false);
+                      }
+                    } finally {
+                      setBitImporting(false);
+                    }
+                  }}
+                >
+                  {bitImporting ? '正在导入…' : `一键免密导入（${bitSelectedIds.length}）`}
+                </button>
+              </div>
+            </>
+          }
+        >
+          <div className="modal-body">
+            <div className="bit-import-list">
+              {bitStatus.profiles.map((prof) => {
+                const alreadyBound = all.some((s) => s.browserProfile?.profileId === prof.id);
+                const checked = bitSelectedIds.includes(prof.id);
+                return (
+                  <label
+                    key={prof.id}
+                    className={`bit-import-row ${alreadyBound ? 'bound' : ''} ${checked ? 'checked' : ''}`}
+                  >
+                    <input
+                      type="checkbox"
+                      disabled={alreadyBound || !prof.cdpSupported || bitImporting}
+                      checked={alreadyBound || checked}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          setBitSelectedIds((prev) =>
+                            prev.includes(prof.id) ? prev : [...prev, prof.id],
+                          );
+                        } else {
+                          setBitSelectedIds((prev) => prev.filter((id) => id !== prof.id));
+                        }
+                      }}
+                    />
+                    <span className="bit-import-seq">#{prof.seq}</span>
+                    <span className="bit-import-info">
+                      <strong>{prof.name || `窗口 #${prof.seq}`}</strong>
+                      <small>{prof.remark || `Chrome ${prof.coreVersion || ''}`}</small>
+                    </span>
+                    <span className={`bit-import-tag ${alreadyBound ? 'ok' : ''}`}>
+                      {alreadyBound ? '已绑定' : !prof.cdpSupported ? '非 Chrome' : '可导入'}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+            {bitImportError ? (
+              <div className="error-message" role="alert">
+                {bitImportError}
+              </div>
+            ) : null}
+          </div>
+        </Modal>
       ) : null}
       {removingShop ? (
         <Modal
@@ -2003,7 +2164,8 @@ export function ShopEditor({
                   <div className="shop-bit-field">
                     {(() => {
                       const picked = bitProfiles.find((p) => p.id === bitProfileId);
-                      const seq = picked?.seq ?? bitProfileSnap.seq ?? initial?.browserProfile?.profileSeq;
+                      const seq =
+                        picked?.seq ?? bitProfileSnap.seq ?? initial?.browserProfile?.profileSeq;
                       const winName =
                         picked?.name || bitProfileSnap.name || initial?.browserProfile?.profileName;
                       return (
@@ -2028,7 +2190,9 @@ export function ShopEditor({
                           ) : (
                             <div className="shop-bit-empty-copy">
                               <strong>
-                                {bitLoading ? '正在读取本机比特浏览器窗口…' : '尚未选择比特浏览器窗口'}
+                                {bitLoading
+                                  ? '正在读取本机比特浏览器窗口…'
+                                  : '尚未选择比特浏览器窗口'}
                               </strong>
                               <span>
                                 {bitAvailable
@@ -2108,9 +2272,7 @@ export function ShopEditor({
       {bitPickerOpen ? (
         <BitBrowserPickerModal
           title={
-            form.name.trim()
-              ? `为「${form.name.trim()}」选择浏览器编号`
-              : '选择比特浏览器窗口'
+            form.name.trim() ? `为「${form.name.trim()}」选择浏览器编号` : '选择比特浏览器窗口'
           }
           shopName={form.name.trim() || initial?.name || '新建店铺'}
           shopAccount={form.account.trim() || initial?.account || ''}

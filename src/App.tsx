@@ -40,6 +40,8 @@ import { TaskRecords } from './TaskRecords';
 import { TaskProgress } from './TaskProgress';
 import { batchProgress, taskIsHistory } from './task-progress';
 import { AgentSettings } from './AgentSettings';
+import { AiCopilotDrawer } from './AiCopilotDrawer';
+import { DiagnosticReportModal } from './DiagnosticReportModal';
 import { AiImageProviderModal } from './AiImageProviderModal';
 import { AiImageStudio } from './AiImageStudio';
 import { ShopLogin } from './ShopLogin';
@@ -79,14 +81,7 @@ import {
 } from './components';
 
 type Page =
-  | 'products'
-  | 'ai-image'
-  | 'shops'
-  | 'browsers'
-  | 'tasks'
-  | 'collection'
-  | 'settings'
-  | 'sandbox';
+  'products' | 'ai-image' | 'shops' | 'browsers' | 'tasks' | 'collection' | 'settings' | 'sandbox';
 const pages: Record<Page, string> = {
   products: '商品资料',
   'ai-image': 'AI 生图',
@@ -131,6 +126,12 @@ export default function App() {
   const [browserSetup, setBrowserSetup] = useState(false);
   const [checkingBrowser, setCheckingBrowser] = useState(false);
   const [agentSettings, setAgentSettings] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(false);
+  const [diagnosticCtx, setDiagnosticCtx] = useState<{
+    taskId?: string;
+    platform?: PlatformId;
+    categoryPath?: string;
+  } | null>(null);
   const [aiImageSettingsOpen, setAiImageSettingsOpen] = useState(false);
   const [shopEditor, setShopEditor] = useState<Shop | 'new' | null>(null);
   const [quickBindShop, setQuickBindShop] = useState<Shop | null>(null);
@@ -240,6 +241,17 @@ export default function App() {
     setBrowserSetup(true);
     void checkBrowser();
   };
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCopilotOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const acceptWorkspace = (incoming: Workspace) =>
     setData((previous) => mergeWorkspace(previous, incoming, latestUpdates.current));
   const refresh = async () => {
@@ -724,7 +736,7 @@ export default function App() {
                         : extReady
                           ? '扩展浏览器已连接'
                           : bitStatus || browserStatus
-                            ? '比特浏览器未启动'
+                            ? '比特浏览器（可选）'
                             : '本机工作空间'}
                   </span>
                   <ChevronRight size={14} strokeWidth={1.75} className="local-chevron" />
@@ -732,7 +744,7 @@ export default function App() {
                 <p>
                   {bitReady
                     ? `免扩展直连 · ${chromeCount} 个 Chrome 窗口`
-                    : '启动比特浏览器后免扩展多店并发'}
+                    : '未启动 · 点击配置免扩展多店并发'}
                 </p>
               </button>
             );
@@ -758,10 +770,21 @@ export default function App() {
               <strong>{pages[page]}</strong>
             )}
           </span>
-          <span className="draft-mode">
-            <Archive size={14} strokeWidth={1.75} />
-            草稿模式
-          </span>
+          <div className="topbar-right">
+            <button
+              type="button"
+              className={`topbar-copilot-btn ${copilotOpen ? 'active' : ''}`}
+              onClick={() => setCopilotOpen((v) => !v)}
+              title="打开 AI 运营助手（排障 / 类目适配 / 导出专属模板）"
+            >
+              <Sparkles size={14} strokeWidth={1.75} />
+              AI 助手
+            </button>
+            <span className="draft-mode">
+              <Archive size={14} strokeWidth={1.75} />
+              草稿模式
+            </span>
+          </div>
         </header>
         <main
           onDragOver={(e) => {
@@ -1343,6 +1366,7 @@ export default function App() {
           ) : null}
           {page === 'settings' ? (
             <Settings
+              shops={data.shops}
               bitStatus={bitStatus}
               browserStatus={browserStatus}
               checkingBrowser={checkingBrowser}
@@ -1354,6 +1378,7 @@ export default function App() {
               onBrowserSetup={showBrowserSetup}
               onAgentSettings={() => setAgentSettings(true)}
               onAiImageSettings={() => setAiImageSettingsOpen(true)}
+              onOpenDiagnostic={(ctx) => setDiagnosticCtx(ctx || {})}
               onUpdates={showUpdates}
               onOpenSandbox={() => setPage('sandbox')}
               onDataFolder={() => {
@@ -1371,6 +1396,7 @@ export default function App() {
             <ShopManagement
               shops={data.shops}
               selectedId={activeShopId}
+              bitStatus={bitStatus}
               onSelect={setActiveShopId}
               onAdd={(platform) => {
                 setNewShopPlatform(platform);
@@ -1405,6 +1431,8 @@ export default function App() {
                 if (shop.id === activeShopId) setActiveShopId(next.shops[0]?.id ?? '');
                 setNotice(`已删除店铺「${shop.name}」`);
               }}
+              onWorkspaceUpdated={acceptWorkspace}
+              onNotice={setNotice}
               disabled={!!fatal || loading || running}
             />
           ) : null}
@@ -1489,11 +1517,28 @@ export default function App() {
                     ];
                     return labels.length
                       ? `保存到${labels.join('、')}后台草稿箱`
-                      : '当前仅支持拼多多后台草稿';
+                      : '支持拼多多、淘宝、抖店后台草稿';
                   })()}
           </span>
         </footer>
       </div>
+      <AiCopilotDrawer
+        open={copilotOpen}
+        onClose={() => setCopilotOpen(false)}
+        onOpenAgentSettings={() => setAgentSettings(true)}
+        onOpenDiagnostic={(ctx) => setDiagnosticCtx(ctx)}
+        onRetryTask={async (taskId) => {
+          const next = await window.desktop.restartTask(taskId);
+          setData(next);
+          setPage('tasks');
+        }}
+        onCreateAndStartDraft={async (input) => {
+          const res = await window.desktop.copilotCreateAndStartTask(input);
+          setData(res.workspace);
+          setPage('tasks');
+        }}
+        onNotice={setNotice}
+      />
       {loginShop ? (
         <ShopLogin
           shop={loginShop}
@@ -1507,6 +1552,14 @@ export default function App() {
         />
       ) : null}
       {agentSettings ? <AgentSettings onClose={() => setAgentSettings(false)} /> : null}
+      {diagnosticCtx ? (
+        <DiagnosticReportModal
+          taskId={diagnosticCtx.taskId}
+          platform={diagnosticCtx.platform}
+          categoryPath={diagnosticCtx.categoryPath}
+          onClose={() => setDiagnosticCtx(null)}
+        />
+      ) : null}
       {aiImageSettingsOpen ? (
         <AiImageProviderModal onClose={() => setAiImageSettingsOpen(false)} />
       ) : null}

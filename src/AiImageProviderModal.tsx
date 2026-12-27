@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
-import { Eye, EyeOff, LoaderCircle, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Eye, EyeOff, LoaderCircle, Plus, Radar, Search, Trash2, X } from 'lucide-react';
 import { Modal } from './components';
 import type {
   ImageProviderPreset,
   ImageProviderPresetInput,
   ImageProviderProtocol,
   ImageProviderSettings,
+  ProbedModelInfo,
 } from './types';
 
 const PROTOCOL_OPTIONS: {
@@ -76,10 +77,13 @@ export function AiImageProviderModal({
     setActive: true,
   });
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState<'save' | 'test' | 'delete' | ''>('');
+  const [busy, setBusy] = useState<'save' | 'test' | 'delete' | 'probe' | ''>('');
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [probedModels, setProbedModels] = useState<ProbedModelInfo[]>([]);
+  const [probeSource, setProbeSource] = useState<'remote' | 'fallback' | ''>('');
+  const [probeFilter, setProbeFilter] = useState('');
 
   useEffect(() => {
     let alive = true;
@@ -110,6 +114,9 @@ export function AiImageProviderModal({
     setVisible(false);
     setError('');
     setMessage('');
+    setProbedModels([]);
+    setProbeSource('');
+    setProbeFilter('');
   };
 
   const startNewPreset = () => {
@@ -126,6 +133,9 @@ export function AiImageProviderModal({
     setVisible(false);
     setError('');
     setMessage('');
+    setProbedModels([]);
+    setProbeSource('');
+    setProbeFilter('');
   };
 
   const change = (patch: Partial<ImageProviderPresetInput>) => {
@@ -146,7 +156,15 @@ export function AiImageProviderModal({
     });
   };
 
-  const perform = async (kind: 'save' | 'test' | 'delete') => {
+  const filteredProbedModels = useMemo(() => {
+    const q = probeFilter.trim().toLowerCase();
+    if (!q) return probedModels;
+    return probedModels.filter(
+      (m) => m.id.toLowerCase().includes(q) || (m.label || '').toLowerCase().includes(q),
+    );
+  }, [probedModels, probeFilter]);
+
+  const perform = async (kind: 'save' | 'test' | 'delete' | 'probe') => {
     if (loading || busy) return;
     setBusy(kind);
     setError('');
@@ -163,6 +181,12 @@ export function AiImageProviderModal({
       } else if (kind === 'test') {
         const res = await window.desktop.aiImageConfigTest(input);
         setMessage(`${res.message}。当前填写的参数仍需点击「保存并启用」生效。`);
+      } else if (kind === 'probe') {
+        const res = await window.desktop.aiImageConfigProbeModels(input);
+        setProbedModels(res.models);
+        setProbeSource(res.source);
+        setProbeFilter('');
+        setMessage(res.message);
       } else if (kind === 'delete' && input.id) {
         const next = await window.desktop.aiImageConfigDelete(input.id);
         setSettings(next);
@@ -293,12 +317,28 @@ export function AiImageProviderModal({
           <div className="ai-form-row">
             <label>
               模型名称 / Endpoint ID
-              <input
-                autoComplete="off"
-                placeholder={protocolMeta.defaultModel}
-                value={input.model}
-                onChange={(e) => change({ model: e.target.value })}
-              />
+              <div className="model-probe-input-row">
+                <input
+                  autoComplete="off"
+                  placeholder={protocolMeta.defaultModel}
+                  value={input.model}
+                  onChange={(e) => change({ model: e.target.value })}
+                />
+                <button
+                  type="button"
+                  className="button model-probe-btn"
+                  disabled={!!busy || loading}
+                  onClick={() => void perform('probe')}
+                  title="免费拉取当前接口可用模型列表（仅查 /models，不扣额度）"
+                >
+                  {busy === 'probe' ? (
+                    <LoaderCircle size={14} className="spin" />
+                  ) : (
+                    <Radar size={14} strokeWidth={1.75} />
+                  )}
+                  {busy === 'probe' ? '探测中…' : '探测模型'}
+                </button>
+              </div>
             </label>
             <label>
               单批生图并发上限
@@ -312,6 +352,55 @@ export function AiImageProviderModal({
               </select>
             </label>
           </div>
+
+          {probedModels.length > 0 ? (
+            <div className="model-probe-panel">
+              <div className="model-probe-head">
+                <div className="model-probe-search">
+                  <Search size={13} strokeWidth={1.75} />
+                  <input
+                    type="text"
+                    placeholder={`筛选模型（共 ${probedModels.length} 个${probeSource === 'fallback' ? '推荐' : '可用'}，点击填入）`}
+                    value={probeFilter}
+                    onChange={(e) => setProbeFilter(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setProbedModels([])}
+                  aria-label="收起模型列表"
+                  title="收起"
+                >
+                  <X size={14} strokeWidth={1.75} />
+                </button>
+              </div>
+              <div className="model-probe-list">
+                {filteredProbedModels.slice(0, 60).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`model-probe-item ${input.model === m.id ? 'active' : ''}`}
+                    onClick={() => {
+                      change({ model: m.id });
+                      setMessage(`已填入模型「${m.id}」，记得点「保存并启用」`);
+                    }}
+                  >
+                    <span className="model-probe-id">{m.id}</span>
+                    <span className="model-probe-tags">
+                      {m.imageGen ? <span className="model-probe-tag image">生图</span> : null}
+                      {m.referenceEdit ? <span className="model-probe-tag ref">垫图</span> : null}
+                      {m.vision ? <span className="model-probe-tag vision">识图蒸馏</span> : null}
+                      {m.recommended ? <span className="model-probe-tag">推荐</span> : null}
+                    </span>
+                  </button>
+                ))}
+                {filteredProbedModels.length === 0 ? (
+                  <div className="model-probe-empty">没有匹配「{probeFilter}」的模型</div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
 
           <label>
             API Key

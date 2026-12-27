@@ -53,15 +53,24 @@ export class ShopService {
         : DEFAULT_PLATFORM;
     requireEnabledPlatform(platform);
     const accountType = pddAccountKind(account);
+    const hasBitBrowser =
+      raw.browserProfile?.provider === 'bitbrowser' ||
+      Boolean(existing?.browserProfile?.profileId && raw.browserProfile !== null);
     const loginMode =
       platform === 'douyin'
         ? raw.loginMode || existing?.loginMode || (accountType === 'mobile' ? 'sms' : 'password')
-        : 'password';
-    if (!['sms', 'password'].includes(loginMode)) throw new Error('抖店登录方式不正确');
-    if (loginMode === 'sms' && (platform !== 'douyin' || accountType !== 'mobile'))
+        : hasBitBrowser && raw.loginMode === 'sms'
+          ? 'sms'
+          : 'password';
+    if (!['sms', 'password'].includes(loginMode)) throw new Error('登录方式不正确');
+    if (
+      loginMode === 'sms' &&
+      !hasBitBrowser &&
+      (platform !== 'douyin' || accountType !== 'mobile')
+    )
       throw new Error('短信登录请填写手机号；邮箱账号请选择邮箱密码登录');
     if (loginMode === 'sms' && password)
-      throw new Error('短信登录不保存密码，请在浏览器中完成验证码登录');
+      throw new Error('免密浏览器态/短信登录不保存密码，请在浏览器窗口中完成登录');
     const name = resolveShopName(
       raw.name,
       account,
@@ -93,8 +102,8 @@ export class ShopService {
             : `该手机号已有一条还没绑定编号的抖店记录「${clash.name}」，请先核对登录绑定编号，或直接编辑那条记录`,
         );
     } else if (sameAccountShops.length) throw new Error('该账号已保存，请编辑原店铺');
-    // 账号没变（按归一化键比较）时允许留空沿用原密码。
-    const smsMode = platform === 'douyin' && loginMode === 'sms';
+    // 账号没变（按归一化键比较）时允许留空沿用原密码；绑定了比特浏览器且选浏览器态免密时也不强制密码。
+    const smsMode = loginMode === 'sms';
     if (loginMode === 'password' && platform === 'douyin' && accountType === 'mobile' && password)
       throw new Error('手机号只能使用短信验证码登录，请选择短信登录方式');
     if (!smsMode && !password && (!existing || accountKey(existing.account) !== key))

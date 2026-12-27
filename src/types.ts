@@ -1,6 +1,8 @@
 import type { PlatformId } from './platforms';
 import type { AccountKind } from './shop-account';
 
+export type { PlatformId };
+
 export type Asset = {
   id: string;
   name: string;
@@ -578,6 +580,141 @@ export type DouyinBrandProbeResult =
   | { status: 'unique'; candidate: { label: string; id: string } }
   | { status: 'multiple'; candidates: Array<{ label: string; id: string }> };
 
+export type ProbedModelInfo = {
+  id: string;
+  label?: string;
+  imageGen: boolean;
+  referenceEdit: boolean;
+  vision: boolean;
+  recommended?: boolean;
+};
+
+export type ModelProbeResult = {
+  ok: true;
+  source: 'remote' | 'fallback';
+  models: ProbedModelInfo[];
+  durationMs: number;
+  message: string;
+};
+
+export type CategoryPropertySpec = {
+  name: string;
+  required: boolean;
+  controlType: 'text' | 'single' | 'multi';
+  options: string[];
+  unit?: string;
+  maxChoose?: number;
+};
+
+export type CategoryAdaptationProfile = {
+  id: string;
+  platform: PlatformId;
+  shopId: string;
+  shopName: string;
+  categoryPath: string;
+  catId?: number;
+  freightTemplates: string[];
+  shippingDefault: string;
+  properties: CategoryPropertySpec[];
+  defaultValues: Record<string, string>;
+  verifiedAt: string;
+  source: 'agent' | 'probe' | 'manual';
+};
+
+export type DiagnosticBundle = {
+  schemaVersion: 1;
+  appVersion: string;
+  createdAt: string;
+  platform: PlatformId;
+  errorCode: string;
+  errorStage?: string;
+  sanitizedMessage: string;
+  categoryPath: string;
+  catId?: number;
+  propertySpecs: CategoryPropertySpec[];
+  skuDimensionCount: number;
+  userNote?: string;
+};
+
+export type DiagnosticUploadResult = {
+  ok: true;
+  receiptId?: string;
+  message: string;
+};
+
+export type DiagnosticUploadConfig = {
+  endpointUrl: string;
+  updatedAt?: string;
+};
+
+export type CopilotChatMessage = {
+  role: 'user' | 'assistant';
+  content: string;
+};
+
+export type CopilotToolLog = {
+  name: string;
+  label: string;
+  ok: boolean;
+  summary: string;
+};
+
+export type CopilotAttachedAsset = {
+  id: string;
+  name: string;
+  role: 'main' | 'detail';
+};
+
+export type CopilotActionCard =
+  | {
+      kind: 'export_category_excel';
+      label: string;
+      profileId: string;
+      categoryPath: string;
+    }
+  | {
+      kind: 'open_diagnostic';
+      label: string;
+      taskId?: string;
+      platform?: PlatformId;
+      categoryPath?: string;
+    }
+  | {
+      kind: 'retry_task';
+      label: string;
+      taskId: string;
+      productCode: string;
+      shopName: string;
+    }
+  | {
+      kind: 'create_and_start_draft';
+      label: string;
+      productId: string;
+      productCode: string;
+      shopId: string;
+      shopName: string;
+    }
+  | {
+      kind: 'open_agent_settings';
+      label: string;
+    };
+
+export type CopilotMediaPreview = {
+  title: string;
+  usedVision: boolean;
+  main: { url: string; name: string }[];
+  detail: { url: string; name: string }[];
+  skuColors: { color: string; url: string }[];
+};
+
+export type CopilotChatResponse = {
+  reply: string;
+  toolLogs: CopilotToolLog[];
+  actions: CopilotActionCard[];
+  mediaPreview?: CopilotMediaPreview;
+  usedModel?: string;
+};
+
 export interface DesktopApi {
   collectionState(): Promise<CollectionState>;
   collectShop(shopId: string): Promise<CollectionState>;
@@ -714,6 +851,7 @@ export interface DesktopApi {
   agentConfig(): Promise<AgentConfig>;
   saveAgentConfig(input: AgentConfigInput): Promise<AgentConfig>;
   testAgentConfig(input: AgentConfigInput): Promise<{ model: string; durationMs: number }>;
+  probeAgentModels(input: AgentConfigInput): Promise<ModelProbeResult>;
   categoryRecipesList(): Promise<CategoryRecipeSummary[]>;
   categoryRecipeDetail(input: {
     platform: PlatformId;
@@ -753,6 +891,48 @@ export interface DesktopApi {
   aiImageConfigTest(
     input: ImageProviderPresetInput,
   ): Promise<{ ok: true; model: string; durationMs: number; message: string }>;
+  aiImageConfigProbeModels(input: ImageProviderPresetInput): Promise<ModelProbeResult>;
+  categoryListProfiles(filter?: {
+    platform?: PlatformId;
+    shopId?: string;
+  }): Promise<CategoryAdaptationProfile[]>;
+  categoryDeleteProfile(id: string): Promise<CategoryAdaptationProfile[]>;
+  categoryProbeAndAdapt(input: {
+    shopId: string;
+    category: string;
+    sampleTitle?: string;
+    useAgent?: boolean;
+  }): Promise<{
+    profile: CategoryAdaptationProfile;
+    mappedCount: number;
+    unresolved: { name: string; reason: string }[];
+  }>;
+  categoryExportTemplate(profileId: string): Promise<{ canceled: boolean; filePath?: string }>;
+  diagnosticConfigGet(): Promise<DiagnosticUploadConfig>;
+  diagnosticConfigSave(input: { endpointUrl: string }): Promise<DiagnosticUploadConfig>;
+  diagnosticBuild(input: {
+    taskId?: string;
+    platform?: PlatformId;
+    categoryPath?: string;
+    userNote?: string;
+  }): Promise<DiagnosticBundle>;
+  diagnosticExport(bundle: DiagnosticBundle): Promise<{ canceled: boolean; filePath?: string }>;
+  diagnosticUpload(input: {
+    bundle: DiagnosticBundle;
+    endpointUrl?: string;
+  }): Promise<DiagnosticUploadResult>;
+  copilotChat(input: {
+    messages: CopilotChatMessage[];
+    attachedAssets?: CopilotAttachedAsset[];
+  }): Promise<CopilotChatResponse>;
+  copilotCreateAndStartTask(input: {
+    productId: string;
+    shopId: string;
+  }): Promise<{ workspace: Workspace; taskIds: string[] }>;
+  copilotPickFolder(): Promise<string | null>;
+  copilotResolveDroppedPaths(
+    files: File[] | FileList,
+  ): Promise<{ folders: string[]; imageAssets: Asset[] }>;
   aiImagePickRefImages(): Promise<Asset[] | null>;
   aiImageImportRefPaths(files: File[]): Promise<Asset[]>;
   aiImagePickLocalResult(): Promise<Asset | null>;
@@ -768,6 +948,42 @@ export interface DesktopApi {
   aiImageGenerateSlot(
     input: AiImageGenerateSlotRequest,
   ): Promise<{ asset: Asset; durationMs: number }>;
+  aiImageDistillStyle(input: {
+    assetId: string;
+    slotKind?: 'auto' | 'hero' | 'carousel' | 'detail';
+    hintName?: string;
+  }): Promise<{
+    slotKind: 'hero' | 'carousel' | 'detail';
+    name: string;
+    tag: string;
+    desc: string;
+    prompt: string;
+    spec?: {
+      visualAnchors: string[];
+      lighting: string;
+      backdrop: string;
+      palette: string[];
+      layoutZone: string;
+      strippedEntities: string[];
+    };
+    asset: Asset;
+  }>;
+  aiImageDistillProductSuite(input: { productId: string }): Promise<{
+    name: string;
+    desc: string;
+    visualTone: string;
+    slots: {
+      group: 'main' | 'detail';
+      role: string;
+      aspectRatio: '1:1' | '3:4';
+      prompt: string;
+    }[];
+    coverUrl: string;
+    sourceProductCode: string;
+    sourceProductTitle: string;
+    sampledCount: number;
+  }>;
+  aiImageCancel(): Promise<{ cancelled: number }>;
   aiImageCommitProduct(input: AiImageCommitRequest): Promise<AiImageCommitResult>;
   onWorkspaceChanged(listener: (workspace: Workspace) => void): () => void;
 }
@@ -848,6 +1064,8 @@ export type AiImageGenerateSlotRequest = {
   platform: PlatformId;
   slot: AiImageSlotPlan;
   referenceAssetIds: string[];
+  /** 可选风格参考图（双图锁品复刻：只抄构图与光影，不抄原商品） */
+  styleReferenceAssetId?: string;
   title?: string;
   style?: AiImageStyleId;
   templateId?: AiImageTemplateId;

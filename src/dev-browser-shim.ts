@@ -331,7 +331,11 @@ export function installDevBrowserShim(): void {
         ...workspaceState,
         shops: workspaceState.shops.map((s) =>
           s.id === shopId
-            ? { ...s, browserProfile: browserProfile ?? undefined, updatedAt: new Date().toISOString() }
+            ? {
+                ...s,
+                browserProfile: browserProfile ?? undefined,
+                updatedAt: new Date().toISOString(),
+              }
             : s,
         ),
       };
@@ -593,6 +597,92 @@ export function installDevBrowserShim(): void {
       durationMs: 420,
       message: `热更新预览模式校验通过 · ${input.model} · 0.42 秒`,
     }),
+    aiImageConfigProbeModels: async (input) => ({
+      ok: true,
+      source: 'remote',
+      durationMs: 280,
+      message: '热更新预览模式已探测到 3 个模型',
+      models: [
+        {
+          id: input.model || 'gemini-2.5-flash-image-preview',
+          imageGen: true,
+          referenceEdit: input.protocol !== 'dashscope',
+          vision: input.protocol === 'gemini',
+        },
+        { id: 'gpt-image-1', imageGen: true, referenceEdit: true, vision: false },
+        { id: 'gpt-4o', imageGen: false, referenceEdit: false, vision: true },
+      ],
+    }),
+    probeAgentModels: async () => ({
+      ok: true,
+      source: 'remote',
+      durationMs: 260,
+      message: '热更新预览模式已探测到 2 个模型',
+      models: [
+        { id: 'gpt-4o', imageGen: false, referenceEdit: false, vision: true },
+        { id: 'deepseek-chat', imageGen: false, referenceEdit: false, vision: false },
+      ],
+    }),
+    categoryRecipesList: async () => [],
+    categoryRecipeDetail: async () => null,
+    categoryRecipeSetStatus: async () => [],
+    categoryRecipeDelete: async () => [],
+    categoryRecipeExport: async () => null,
+    categoryRecipeImport: async () => null,
+    categoryListProfiles: async () => [],
+    categoryDeleteProfile: async () => [],
+    categoryProbeAndAdapt: async (input) => ({
+      profile: {
+        id: `cat-dev-${Date.now()}`,
+        platform: 'pdd',
+        shopId: input.shopId,
+        shopName: '预览店铺',
+        categoryPath: input.category,
+        freightTemplates: ['默认包邮模板'],
+        shippingDefault: '48小时内发货',
+        properties: [
+          { name: '材质', required: true, controlType: 'single', options: ['纯棉', '涤纶'] },
+        ],
+        defaultValues: { 材质: '纯棉' },
+        verifiedAt: new Date().toISOString(),
+        source: 'probe',
+      },
+      mappedCount: 1,
+      unresolved: [],
+    }),
+    categoryExportTemplate: async () => ({ canceled: false, filePath: 'preview.xlsx' }),
+    diagnosticConfigGet: async () => ({ endpointUrl: '' }),
+    diagnosticConfigSave: async (input) => ({
+      endpointUrl: input.endpointUrl,
+      updatedAt: new Date().toISOString(),
+    }),
+    diagnosticBuild: async (input) => ({
+      schemaVersion: 1,
+      appVersion: '0.2.2',
+      createdAt: new Date().toISOString(),
+      platform: input.platform || 'pdd',
+      errorCode: 'manual_feedback',
+      sanitizedMessage: '热更新预览模式诊断包',
+      categoryPath: input.categoryPath || '',
+      propertySpecs: [],
+      skuDimensionCount: 1,
+      userNote: input.userNote,
+    }),
+    diagnosticExport: async () => ({ canceled: false, filePath: 'diagnostic.json' }),
+    diagnosticUpload: async () => ({ ok: true, message: '热更新预览模式已模拟上报' }),
+    copilotChat: async (input) => ({
+      reply: `热更新预览模式收到指令：「${input.messages.at(-1)?.content || ''}」。在桌面端配置 Agent 模型后，我会调用内置安全工具帮你排查失败任务、探测新类目或导出专属标准 Excel。`,
+      toolLogs: [
+        { name: 'get_workspace_summary', label: '查看工作台状态', ok: true, summary: '预览模式' },
+      ],
+      actions: [{ kind: 'open_agent_settings', label: '配置 Agent 模型' }],
+    }),
+    copilotCreateAndStartTask: async () => ({
+      workspace: workspaceState,
+      taskIds: [`dev-task-${Date.now()}`],
+    }),
+    copilotPickFolder: async () => 'D:\\示例素材文件夹',
+    copilotResolveDroppedPaths: async () => ({ folders: [], imageAssets: [] }),
     aiImagePickRefImages: async () => {
       const asset: Asset = {
         id: `dev-ref-${Date.now()}`,
@@ -682,6 +772,40 @@ export function installDevBrowserShim(): void {
           : detectAiImageTemplate(desc);
       return { plans, slots: plans[0]?.slots || [], resolvedTemplateId, usedAi: false };
     },
+    aiImageCancel: async () => ({ cancelled: 0 }),
+    aiImageDistillStyle: async (input) => ({
+      slotKind: input?.slotKind && input.slotKind !== 'auto' ? input.slotKind : 'hero',
+      name: '开发预览风格',
+      tag: '主图模板',
+      desc: '预览模式蒸馏示例风格',
+      prompt: '100%完整保留上传原图「{{product}}」的全部原始外观细节，突出「{{sellingPoints}}」。',
+      asset: {
+        id: 'demo',
+        name: 'demo.jpg',
+        url: '',
+        width: 800,
+        height: 800,
+        bytes: 1024,
+        format: 'jpg',
+      },
+    }),
+    aiImageDistillProductSuite: async () => ({
+      name: '开发预览爆款套图',
+      desc: '预览模式整套蒸馏套图',
+      visualTone: '暖米棚拍柔光',
+      slots: [
+        {
+          group: 'main',
+          role: '首图 · 吸睛棚拍',
+          aspectRatio: '1:1',
+          prompt: '100%完整保留上传原图「{{product}}」外观，突出「{{sellingPoints}}」',
+        },
+      ],
+      coverUrl: '',
+      sourceProductCode: 'DEMO',
+      sourceProductTitle: '示例商品',
+      sampledCount: 1,
+    }),
     aiImageGenerateSlot: async (input) => {
       await new Promise((r) => setTimeout(r, 380));
       const asset: Asset = {

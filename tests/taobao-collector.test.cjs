@@ -9,6 +9,7 @@ const {
   detectTaobaoEditPageError,
   extractTaobaoListFromJson,
   extractTaobaoItemFromJson,
+  mergeTaobaoCollectedSkus,
 } = require('../dist-electron/electron/platforms/taobao-collector');
 
 test('parseJsonOrJsonp 能同时解析 JSON 和淘宝 mtop JSONP 响应', () => {
@@ -461,4 +462,23 @@ test('readGoods 浏览器断连等非超时异常不会吞掉重试，全部失�
     /商品编辑页未加载（商品发布错误：商品类目未授权）/,
   );
   assert.equal(visited.length, 3);
+});
+
+test('mergeTaobaoCollectedSkus：虚拟滚动 DOM 只采到部分 SKU 时优先采用更全的接口 SKU 并互补字段 (#17)', () => {
+  const domSkus = [
+    { props: ['黑色', 'M'], price: '99', qty: '10' },
+    { props: ['黑色', 'L'], price: '99', qty: '12' },
+  ];
+  const netSkus = [
+    { props: ['黑色', 'M'], price: '', qty: '', code: 'BK-M' },
+    { props: ['黑色', 'L'], price: '99', qty: '0', code: 'BK-L' },
+    { props: ['白色', 'M'], price: '109', qty: '8', code: 'WH-M' },
+    { props: ['白色', 'L'], price: '109', qty: '5', code: 'WH-L' },
+  ];
+  const merged = mergeTaobaoCollectedSkus(domSkus, netSkus);
+  assert.equal(merged.length, 4);
+  assert.deepEqual(merged[0], { props: ['黑色', 'M'], price: '99', qty: '10', code: 'BK-M' });
+  // 接口里合法的 0 库存不被覆写
+  assert.deepEqual(merged[1], { props: ['黑色', 'L'], price: '99', qty: '0', code: 'BK-L' });
+  assert.deepEqual(merged[3], { props: ['白色', 'L'], price: '109', qty: '5', code: 'WH-L' });
 });

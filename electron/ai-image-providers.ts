@@ -1,5 +1,5 @@
 import { LOCAL_IMAGE_MAX_BYTES } from '../src/domain';
-import type { ImageProviderProtocol } from '../src/types';
+import type { ImageProviderProtocol, ModelProbeResult, ProbedModelInfo } from '../src/types';
 
 export type ProviderReferenceImage = {
   bytes: Buffer;
@@ -133,31 +133,55 @@ async function generateOpenAi(
     form.append('prompt', req.prompt);
     form.append('size', aspectToOpenAiSize(req.aspectRatio));
     form.append('n', '1');
-    const primary = refs[0];
-    const blob = new Blob([new Uint8Array(primary.bytes)], { type: primary.mimeType });
-    form.append('image', blob, primary.name || 'reference.png');
+    const selectedRefs = refs.slice(0, 3);
+    if (selectedRefs.length === 1) {
+      const primary = selectedRefs[0];
+      const blob = new Blob([new Uint8Array(primary.bytes)], { type: primary.mimeType });
+      form.append('image', blob, primary.name || 'reference.png');
+    } else {
+      for (let i = 0; i < selectedRefs.length; i += 1) {
+        const ref = selectedRefs[i];
+        const blob = new Blob([new Uint8Array(ref.bytes)], { type: ref.mimeType });
+        form.append('image[]', blob, ref.name || `reference-${i + 1}.png`);
+      }
+    }
     resp = await fetchFn(`${base}/images/edits`, {
       method: 'POST',
       signal,
       headers: { Authorization: `Bearer ${req.provider.apiKey}` },
       body: form,
     });
+    if (!resp.ok && [404, 405, 501].includes(resp.status)) {
+      throw new Error(
+        `当前 OpenAI 兼容渠道不支持参考图垫图接口 /images/edits（HTTP ${resp.status}）；请清空参考图走纯文生图，或切换到支持垫图的 Gemini / 即梦渠道`,
+      );
+    }
   } else {
-    resp = await fetchFn(`${base}/images/generations`, {
-      method: 'POST',
-      signal,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${req.provider.apiKey}`,
-      },
-      body: JSON.stringify({
-        model: req.provider.model,
-        prompt: req.prompt,
-        n: 1,
-        size: aspectToOpenAiSize(req.aspectRatio),
-        response_format: 'b64_json',
-      }),
-    });
+    const postGenerations = (includeResponseFormat: boolean) =>
+      fetchFn(`${base}/images/generations`, {
+        method: 'POST',
+        signal,
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${req.provider.apiKey}`,
+        },
+        body: JSON.stringify({
+          model: req.provider.model,
+          prompt: req.prompt,
+          n: 1,
+          size: aspectToOpenAiSize(req.aspectRatio),
+          ...(includeResponseFormat ? { response_format: 'b64_json' } : {}),
+        }),
+      });
+    resp = await postGenerations(true);
+    if (!resp.ok && resp.status === 400) {
+      const errText = await resp.text().catch(() => '');
+      if (/response_format/i.test(errText)) {
+        resp = await postGenerations(false);
+      } else {
+        throw mapHttpError(resp.status, errText, req.provider.apiKey, 'OpenAI 兼容接口');
+      }
+    }
   }
 
   if (!resp.ok) {
@@ -206,21 +230,32 @@ async function generateGemini(
     });
   }
 
-  const resp = await fetchFn(url, {
-    method: 'POST',
-    signal,
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': req.provider.apiKey,
-    },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts }],
-      generationConfig: {
-        responseModalities: ['IMAGE', 'TEXT'],
-        imageConfig: { aspectRatio: req.aspectRatio },
+  const postGemini = (withImageConfig: boolean) =>
+    fetchFn(url, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': req.provider.apiKey,
       },
-    }),
-  });
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts }],
+        generationConfig: {
+          responseModalities: ['IMAGE', 'TEXT'],
+          ...(withImageConfig ? { imageConfig: { aspectRatio: req.aspectRatio } } : {}),
+        },
+      }),
+    });
+
+  let resp = await postGemini(true);
+  if (!resp.ok && resp.status === 400) {
+    const errText = await resp.text().catch(() => '');
+    if (/imageConfig|aspectRatio|Unknown name/i.test(errText)) {
+      resp = await postGemini(false);
+    } else {
+      throw mapHttpError(resp.status, errText, req.provider.apiKey, 'Gemini 接口');
+    }
+  }
 
   if (!resp.ok) {
     throw mapHttpError(
@@ -231,7 +266,9 @@ async function generateGemini(
     );
   }
   const payload = (await resp.json()) as {
+    promptFeedback?: { blockReason?: string };
     candidates?: {
+      finishReason?: string;
       content?: {
         parts?: {
           text?: string;
@@ -241,7 +278,9 @@ async function generateGemini(
       };
     }[];
   };
-  const outParts = payload?.candidates?.[0]?.content?.parts || [];
+  const firstCandidate = payload?.candidates?.[0];
+  const outParts = firstCandidate?.content?.parts || [];
+  const textNotes: string[] = [];
   for (const part of outParts) {
     if (part.inlineData?.data) {
       return {
@@ -255,8 +294,24 @@ async function generateGemini(
         mimeType: part.inline_data.mime_type,
       };
     }
+    if (typeof part.text === 'string' && part.text.trim()) {
+      textNotes.push(part.text.trim());
+    }
   }
-  throw new Error('Gemini 接口未返回图片内容，请确认所选模型支持图像生成');
+  const reasonParts = [
+    payload?.promptFeedback?.blockReason ? `拦截原因：${payload.promptFeedback.blockReason}` : '',
+    firstCandidate?.finishReason && firstCandidate.finishReason !== 'STOP'
+      ? `结束状态：${firstCandidate.finishReason}`
+      : '',
+    textNotes.length
+      ? `模型回复：${sanitizeErrorText(textNotes.join(' '), req.provider.apiKey)}`
+      : '',
+  ].filter(Boolean);
+  throw new Error(
+    reasonParts.length
+      ? `Gemini 接口未返回图片内容（${reasonParts.join('；')}）`
+      : 'Gemini 接口未返回图片内容，请确认所选模型支持图像生成',
+  );
 }
 
 async function generateVolcengine(
@@ -266,27 +321,47 @@ async function generateVolcengine(
 ): Promise<ProviderImageResult> {
   const base = req.provider.baseUrl.replace(/\/+$/, '');
   const refs = req.referenceImages?.filter((r) => r.bytes.length > 0) || [];
-  const body: Record<string, unknown> = {
-    model: req.provider.model,
-    prompt: req.prompt,
-    size: aspectToVolcSize(req.aspectRatio),
-    response_format: 'b64_json',
-    watermark: false,
+  const postVolc = (size: string, includeImage: boolean) => {
+    const body: Record<string, unknown> = {
+      model: req.provider.model,
+      prompt: req.prompt,
+      size,
+      response_format: 'b64_json',
+      watermark: false,
+    };
+    if (includeImage && refs.length > 0) {
+      const selected = refs.slice(0, 3);
+      body.image =
+        selected.length === 1
+          ? `data:${selected[0].mimeType};base64,${selected[0].bytes.toString('base64')}`
+          : selected.map((r) => `data:${r.mimeType};base64,${r.bytes.toString('base64')}`);
+    }
+    return fetchFn(`${base}/images/generations`, {
+      method: 'POST',
+      signal,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${req.provider.apiKey}`,
+      },
+      body: JSON.stringify(body),
+    });
   };
-  if (refs.length > 0) {
-    const primary = refs[0];
-    body.image = `data:${primary.mimeType};base64,${primary.bytes.toString('base64')}`;
-  }
 
-  const resp = await fetchFn(`${base}/images/generations`, {
-    method: 'POST',
-    signal,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${req.provider.apiKey}`,
-    },
-    body: JSON.stringify(body),
-  });
+  let size = aspectToVolcSize(req.aspectRatio);
+  let includeImage = refs.length > 0;
+  let resp = await postVolc(size, includeImage);
+  if (!resp.ok && resp.status === 400) {
+    const errText = await resp.text().catch(() => '');
+    const dropImage = includeImage && /\bimage\b|reference|i2i|not support/i.test(errText);
+    const swapSize = size === '900x1200' && /\bsize\b|resolution|dimension/i.test(errText);
+    if (dropImage || swapSize) {
+      if (dropImage) includeImage = false;
+      if (swapSize) size = '864x1152';
+      resp = await postVolc(size, includeImage);
+    } else {
+      throw mapHttpError(resp.status, errText, req.provider.apiKey, '火山即梦接口');
+    }
+  }
 
   if (!resp.ok) {
     throw mapHttpError(
@@ -486,6 +561,26 @@ export async function testProviderConnection(
       const label = config.protocol === 'volcengine' ? '火山方舟接口' : 'OpenAI 兼容接口';
       throw mapHttpError(resp.status, await resp.text().catch(() => ''), config.apiKey, label);
     }
+    if (resp.ok) {
+      try {
+        const payload = (await resp.json()) as {
+          data?: { id?: string }[];
+          models?: { id?: string; name?: string }[];
+        };
+        const list = extractModelIdsFromPayload(payload);
+        if (list.length > 0 && !list.some((item) => item.id === config.model)) {
+          const durationMs = Date.now() - start;
+          return {
+            ok: true,
+            model: config.model,
+            durationMs,
+            message: `连接已通（${(durationMs / 1000).toFixed(2)} 秒），但可用模型列表未包含「${config.model}」，建议点「探测可用模型」核对`,
+          };
+        }
+      } catch {
+        // 某些兼容接口 /models 返回非标准 JSON，忽略列表校验
+      }
+    }
   }
 
   const durationMs = Date.now() - start;
@@ -494,5 +589,206 @@ export async function testProviderConnection(
     model: config.model,
     durationMs,
     message: `连接验证通过 · ${config.model} · ${(durationMs / 1000).toFixed(2)} 秒`,
+  };
+}
+
+const IMAGE_MODEL_RE =
+  /(?:image|imagen|flux|seedream|wanx|dall-e|gpt-image|ideogram|midjourney|sdxl|stable-diffusion|qwen-image|kolors|jimeng|recraft|nano-banana|banana)/i;
+const VISION_MODEL_RE =
+  /(?:gemini-(?:1\.5|2\.|3\.)|gpt-4o|gpt-4\.1|gpt-5|claude-3|claude-4|qwen.*vl|doubao.*vision|glm-4v|glm-4\.5v|internvl|llava|vision|omni)/i;
+const PURE_NON_VISION_RE =
+  /(?:imagen|dall-e|flux|wanx|seedream|sdxl|t2i|embedding|whisper|tts|audio|moderation)/i;
+const NON_CHAT_MODEL_RE = /(?:embedding|whisper|tts|moderation|babbage|davinci|rerank)/i;
+
+const FALLBACK_MODELS_BY_PROTOCOL: Record<ImageProviderProtocol, string[]> = {
+  gemini: [
+    'gemini-2.5-flash-image-preview',
+    'gemini-3.1-flash-image-preview',
+    'gemini-2.5-flash',
+    'gemini-2.5-pro',
+  ],
+  openai: ['gpt-image-1', 'gpt-4o', 'flux-kontext-pro', 'dall-e-3'],
+  volcengine: ['doubao-seedream-3-0-t2i-250415', 'doubao-seedream-4-0-250828'],
+  dashscope: ['wanx2.1-t2i-plus', 'wanx2.1-t2i-turbo', 'wanx-v1'],
+};
+
+function extractModelIdsFromPayload(payload: {
+  data?: { id?: string; name?: string }[];
+  models?: { id?: string; name?: string; displayName?: string }[];
+}): { id: string; label?: string }[] {
+  const seen = new Set<string>();
+  const out: { id: string; label?: string }[] = [];
+  const rawList = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload?.models)
+      ? payload.models
+      : [];
+  for (const item of rawList) {
+    const rawId = String(item?.id || item?.name || '').trim();
+    if (!rawId) continue;
+    const cleanId = rawId.replace(/^models\//, '');
+    if (!cleanId || seen.has(cleanId)) continue;
+    seen.add(cleanId);
+    const label =
+      'displayName' in item && typeof item.displayName === 'string' && item.displayName.trim()
+        ? item.displayName.trim()
+        : undefined;
+    out.push({ id: cleanId, label });
+  }
+  return out;
+}
+
+export function classifyProbedModel(
+  id: string,
+  protocol: ImageProviderProtocol,
+  label?: string,
+): ProbedModelInfo {
+  const imageGen = IMAGE_MODEL_RE.test(id) || protocol === 'dashscope';
+  const vision = VISION_MODEL_RE.test(id) && !PURE_NON_VISION_RE.test(id);
+  let referenceEdit = false;
+  if (imageGen) {
+    if (protocol === 'dashscope') referenceEdit = false;
+    else if (protocol === 'gemini') referenceEdit = !/imagen/i.test(id);
+    else if (protocol === 'volcengine') referenceEdit = true;
+    else referenceEdit = !/dall-e-3/i.test(id);
+  }
+  return {
+    id,
+    ...(label && label !== id ? { label } : {}),
+    imageGen,
+    referenceEdit,
+    vision,
+  };
+}
+
+/** 零费用探测可用模型列表（仅调用 /models 元数据接口，不产生生图/对话计费）。 */
+export async function probeProviderModels(
+  config: {
+    protocol: ImageProviderProtocol;
+    baseUrl: string;
+    apiKey: string;
+    purpose?: 'image' | 'agent';
+  },
+  deps: ProviderDeps = {},
+): Promise<ModelProbeResult> {
+  const fetchFn = deps.fetch ?? globalThis.fetch;
+  const signal = buildSignal(deps.timeoutMs ?? 15_000);
+  const start = Date.now();
+  const base = config.baseUrl.replace(/\/+$/, '');
+  const purpose = config.purpose ?? 'image';
+
+  const sortModels = (list: ProbedModelInfo[]): ProbedModelInfo[] => {
+    const filtered = list.filter((m) => !NON_CHAT_MODEL_RE.test(m.id));
+    return filtered.sort((a, b) => {
+      if (purpose === 'image') {
+        const sa = (a.imageGen ? 4 : 0) + (a.referenceEdit ? 2 : 0) + (a.vision ? 1 : 0);
+        const sb = (b.imageGen ? 4 : 0) + (b.referenceEdit ? 2 : 0) + (b.vision ? 1 : 0);
+        if (sb !== sa) return sb - sa;
+      } else {
+        const sa = (!a.imageGen ? 4 : 0) + (a.vision ? 2 : 0);
+        const sb = (!b.imageGen ? 4 : 0) + (b.vision ? 2 : 0);
+        if (sb !== sa) return sb - sa;
+      }
+      return a.id.localeCompare(b.id);
+    });
+  };
+
+  const makeFallback = (reason: string): ModelProbeResult => {
+    const ids = FALLBACK_MODELS_BY_PROTOCOL[config.protocol] || FALLBACK_MODELS_BY_PROTOCOL.openai;
+    const models = sortModels(
+      ids.map((id) => ({ ...classifyProbedModel(id, config.protocol), recommended: true })),
+    );
+    return {
+      ok: true,
+      source: 'fallback',
+      models,
+      durationMs: Date.now() - start,
+      message: reason,
+    };
+  };
+
+  if (config.protocol === 'dashscope') {
+    const resp = await fetchFn(`${base}/tasks/ping-auth-check`, {
+      method: 'GET',
+      signal,
+      headers: { Authorization: `Bearer ${config.apiKey}` },
+    });
+    if (resp.status === 401 || resp.status === 403 || resp.status >= 500) {
+      throw mapHttpError(
+        resp.status,
+        await resp.text().catch(() => ''),
+        config.apiKey,
+        '阿里云通义万相',
+      );
+    }
+    return makeFallback('通义万相不提供公开模型列表接口，已校验密钥并列出常用推荐模型');
+  }
+
+  if (config.protocol === 'gemini') {
+    const resp = await fetchFn(`${base}/models?pageSize=100`, {
+      method: 'GET',
+      signal,
+      headers: { 'x-goog-api-key': config.apiKey },
+    });
+    if (resp.status === 404 || resp.status === 405) {
+      return makeFallback('该中转站未开放 /models 列表接口，已列出常用 Gemini 模型供参考');
+    }
+    if (!resp.ok) {
+      throw mapHttpError(
+        resp.status,
+        await resp.text().catch(() => ''),
+        config.apiKey,
+        'Gemini 接口',
+      );
+    }
+    const payload = (await resp.json()) as {
+      models?: { name?: string; displayName?: string }[];
+    };
+    const extracted = extractModelIdsFromPayload(payload);
+    if (!extracted.length) {
+      return makeFallback('接口未返回可用模型清单，已列出常用 Gemini 模型供参考');
+    }
+    const models = sortModels(
+      extracted.map((item) => classifyProbedModel(item.id, 'gemini', item.label)),
+    );
+    return {
+      ok: true,
+      source: 'remote',
+      models,
+      durationMs: Date.now() - start,
+      message: `已探测到 ${models.length} 个可用模型（免费接口，未扣额度）`,
+    };
+  }
+
+  // OpenAI 兼容 / 火山方舟
+  const resp = await fetchFn(`${base}/models`, {
+    method: 'GET',
+    signal,
+    headers: config.apiKey ? { Authorization: `Bearer ${config.apiKey}` } : {},
+  });
+  if (resp.status === 404 || resp.status === 405) {
+    return makeFallback('该接口未开放 /models 列表查询，已列出常用推荐模型供参考');
+  }
+  if (!resp.ok) {
+    const label = config.protocol === 'volcengine' ? '火山方舟接口' : 'OpenAI 兼容接口';
+    throw mapHttpError(resp.status, await resp.text().catch(() => ''), config.apiKey, label);
+  }
+  const payload = (await resp.json()) as {
+    data?: { id?: string }[];
+    models?: { id?: string; name?: string }[];
+  };
+  const extracted = extractModelIdsFromPayload(payload);
+  if (!extracted.length) {
+    return makeFallback('接口返回的模型列表为空，已列出常用推荐模型供参考');
+  }
+  const models = sortModels(
+    extracted.map((item) => classifyProbedModel(item.id, config.protocol, item.label)),
+  );
+  return {
+    ok: true,
+    source: 'remote',
+    models,
+    durationMs: Date.now() - start,
+    message: `已探测到 ${models.length} 个可用模型（免费接口，未扣额度）`,
   };
 }

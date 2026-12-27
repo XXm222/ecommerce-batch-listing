@@ -399,10 +399,20 @@ test('maskBitBrowserRemark 脱敏备注中的手机号，inspectProfiles 合并�
       };
     }
     if (url.endsWith('/browser/pids/all')) {
-      return { ok: true, async json() { return { success: true, data: { 'win-1': 81028 } }; } };
+      return {
+        ok: true,
+        async json() {
+          return { success: true, data: { 'win-1': 81028 } };
+        },
+      };
     }
     if (url.endsWith('/browser/ports')) {
-      return { ok: true, async json() { return { success: true, data: { 'win-1': '60730' } }; } };
+      return {
+        ok: true,
+        async json() {
+          return { success: true, data: { 'win-1': '60730' } };
+        },
+      };
     }
     throw new Error(`unexpected ${url}`);
   };

@@ -16,12 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { Modal } from './components';
-import {
-  PLATFORM_ORDER,
-  normalizePlatform,
-  platformMeta,
-  type PlatformId,
-} from './platforms';
+import { PLATFORM_ORDER, normalizePlatform, platformMeta, type PlatformId } from './platforms';
 import type {
   BitBrowserListResult,
   BitBrowserProfileInfo,
@@ -247,7 +242,7 @@ export function BitBrowserPickerModal({
                 ['all', `全部 ${profiles.length}`],
                 [
                   'unbound',
-                  `未绑定 ${profiles.filter((p) => p.cdpSupported && !(boundByProfile.get(p.id)?.length)).length}`,
+                  `未绑定 ${profiles.filter((p) => p.cdpSupported && !boundByProfile.get(p.id)?.length).length}`,
                 ],
                 ['running', `运行中 ${profiles.filter((p) => p.running).length}`],
               ] as const
@@ -501,10 +496,7 @@ export function BitBrowserManager({
   }, []);
 
   const profiles = bitStatus?.profiles || [];
-  const profileById = useMemo(
-    () => new Map(profiles.map((p) => [p.id, p])),
-    [profiles],
-  );
+  const profileById = useMemo(() => new Map(profiles.map((p) => [p.id, p])), [profiles]);
   const shopsByProfileId = useMemo(() => {
     const map = new Map<string, Shop[]>();
     for (const shop of shops) {
@@ -634,9 +626,7 @@ export function BitBrowserManager({
           <div className="bit-status-copy">
             <div className="bit-status-title">
               <strong>BitBrowser 本地接口</strong>
-              <span
-                className={`bit-status-pill ${checking ? 'info' : available ? 'ok' : 'warn'}`}
-              >
+              <span className={`bit-status-pill ${checking ? 'info' : available ? 'ok' : 'warn'}`}>
                 <i aria-hidden="true" />
                 {checking ? '检测中' : available ? '已连接' : '未连接'}
               </span>
@@ -675,11 +665,7 @@ export function BitBrowserManager({
           </div>
         </div>
 
-        <button
-          type="button"
-          className="button"
-          onClick={() => setApiModalOpen(true)}
-        >
+        <button type="button" className="button" onClick={() => setApiModalOpen(true)}>
           <Settings2 size={15} strokeWidth={1.75} aria-hidden="true" />
           接口设置
         </button>
@@ -935,11 +921,7 @@ export function BitBrowserManager({
                 <button type="button" className="button" onClick={() => setApiModalOpen(true)}>
                   接口设置
                 </button>
-                <button
-                  type="button"
-                  className="button primary"
-                  onClick={() => void onRefresh()}
-                >
+                <button type="button" className="button primary" onClick={() => void onRefresh()}>
                   重新检测
                 </button>
               </div>
@@ -976,9 +958,7 @@ export function BitBrowserManager({
                           : '未启动'}
                       </span>
                       <span className={`bit-bind-tag ${owners.length ? 'current' : 'free'}`}>
-                        {owners.length
-                          ? `已绑：${owners.map((s) => s.name).join('、')}`
-                          : '未绑定'}
+                        {owners.length ? `已绑：${owners.map((s) => s.name).join('、')}` : '未绑定'}
                       </span>
                     </div>
                     {profile.cdpSupported ? (

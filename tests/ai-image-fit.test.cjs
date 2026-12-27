@@ -77,3 +77,35 @@ test('fitGeneratedImageToAsset 自动裁切偏比例图并把超 3MB 主图压�
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('fitGeneratedImageToAsset 对超 3MB 详情图同样执行降质量压缩保护', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'ai-img-fit-detail-'));
+  try {
+    const rawOversized = makeFakePng(1024, 1536, 3_500_000);
+    const qualities = [];
+    const fakeProcessor = {
+      fitToDimensions(_bytes, targetW, targetH, opts) {
+        qualities.push(opts.jpegQuality);
+        const pad = opts.jpegQuality >= 92 ? 3_300_000 : 650_000;
+        return makeFakePng(targetW, targetH, pad);
+      },
+    };
+
+    const asset = await fitGeneratedImageToAsset(
+      {
+        rawBytes: rawOversized,
+        fileName: 'ai-detail-1.jpg',
+        slotGroup: 'detail',
+        platform: 'pdd',
+        targetWidth: 900,
+        targetHeight: 1200,
+        assetsDir: dir,
+      },
+      { processor: fakeProcessor },
+    );
+    assert.ok(qualities.length >= 2);
+    assert.ok(asset.bytes < 3 * 1024 * 1024);
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

@@ -26,6 +26,8 @@ const {
   TMALL_PUBLISH_ENTRY,
   normalizeTaobaoPublishUrl,
   buildTaobaoPublishEntries,
+  pickTaobaoImageUploadInput,
+  dedupeTaobaoUploadFiles,
 } = require('../dist-electron/electron/platforms/taobao-publish.js');
 
 test('标题长度按汉字 2 字符计算', () => {
@@ -468,4 +470,40 @@ test('淘宝发品入口：淘宝 C 店优先走 item.upload.taobao.com，天猫
   assert.equal(detectedC[1], TAOBAO_C_PUBLISH_AI_ENTRY);
   // 拒绝非受信任域名
   assert.equal(normalizeTaobaoPublishUrl('https://evil.example.com/sell/ai/category.htm'), '');
+});
+
+test('图片上传控件识别：兼容 image/*、变体 accept 并排除视频与吊牌隐藏控件 (#18)', () => {
+  // 场景 1：天猫新版把 accept 改成 image/*，前面还混着视频和吊牌隐藏 input
+  assert.equal(
+    pickTaobaoImageUploadInput([
+      { accept: 'video/mp4', multiple: false, visible: false },
+      { accept: 'image/png,image/jpeg', closestId: 'sell-field-diaopai', visible: false },
+      { accept: 'image/*', multiple: true, visible: true, className: 'ai-upload-input' },
+    ]),
+    2,
+  );
+  // 场景 2：旧精确 accept 字符串仍获得最高分
+  assert.equal(
+    pickTaobaoImageUploadInput([
+      { accept: 'image/*', multiple: false, visible: false },
+      { accept: 'image/jpg, image/bmp, image/png, image/jpeg', multiple: true, visible: false },
+    ]),
+    1,
+  );
+  // 场景 3：排除自建载体、disabled 与纯文档 input
+  assert.equal(
+    pickTaobaoImageUploadInput([
+      { accept: 'image/*', isCarrier: true, multiple: true },
+      { accept: 'image/*', disabled: true, multiple: true },
+      { accept: '.xlsx,.csv', multiple: false },
+    ]),
+    -1,
+  );
+});
+
+test('以图发品上传文件去重：主图与详情图指向同一本地文件时不重复上传', () => {
+  assert.deepEqual(
+    dedupeTaobaoUploadFiles(['/a/1.jpg', '/a/2.jpg'], ['/a/1.jpg', '/a/3.jpg', '/a/2.jpg']),
+    ['/a/1.jpg', '/a/2.jpg', '/a/3.jpg'],
+  );
 });

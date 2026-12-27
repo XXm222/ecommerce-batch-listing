@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { BrowserBridge } from '../browser-bridge';
 import type { ExecutionContext } from '../execution';
 import { ExecutionError } from '../execution';
-import type { Product, Shop, Task } from '../../src/types';
+import type { CategoryPropertySpec, Product, Shop, Task } from '../../src/types';
 import { DOUYIN_MODEL_DEFAULTS } from './douyin-model-template';
 import {
   DOUYIN_PROFILE_DEFAULTS,
@@ -724,6 +724,45 @@ export function parseDouyinQuantity(raw: unknown, what: string): number {
   return Number(cleaned);
 }
 
+/** 从抖店 getSchema 返回的 category_properties.items 提取统一的类目属性 Schema。 */
+export function extractDouyinCategorySchema(schema: DySchema): CategoryPropertySpec[] {
+  const items = (schema?.model?.category_properties?.items as unknown as DyField[]) || [];
+  const seen = new Set<string>();
+  const out: CategoryPropertySpec[] = [];
+  for (const it of items) {
+    const name = String(it.property_name || it.label || '').trim();
+    if (!name || seen.has(name) || /品牌/.test(name)) continue;
+    seen.add(name);
+    const add = (it.additions || {}) as Record<string, unknown>;
+    const rawRules = (it as Record<string, unknown>).rules;
+    const required = Boolean(
+      it.required ||
+      add.required ||
+      (Array.isArray(rawRules) && rawRules.some((r: any) => r?.required)),
+    );
+    const opts = Array.isArray(it.options)
+      ? Array.from(
+          new Set(
+            it.options
+              .map((o: any) => String(o?.value_name ?? o?.name ?? o?.label ?? '').trim())
+              .filter(Boolean),
+          ),
+        ).slice(0, 80)
+      : [];
+    const uiType = String(add.ui_type || '').toLowerCase();
+    const isMulti = Boolean(it.multiple || add.multiple || /multi|checkbox/.test(uiType));
+    const controlType: CategoryPropertySpec['controlType'] =
+      opts.length === 0 ? 'text' : isMulti ? 'multi' : 'single';
+    out.push({
+      name,
+      required,
+      controlType,
+      options: opts,
+    });
+  }
+  return out.sort((a, b) => Number(b.required) - Number(a.required));
+}
+
 /** 仅把当前抖店 Schema 真实存在的属性合并进商品属性，避免混入拼多多固定字段引发跳过提示噪音。 */
 export function mergeAdaptedDouyinAttributes(
   derived: Record<string, string>,
@@ -738,7 +777,6 @@ export function mergeAdaptedDouyinAttributes(
   }
   return merged;
 }
-
 export class DouyinApiDraft {
   /** 配置必须按 Shop.id 隔离：同一进程执行不同店铺时绝不复用上一家店的 profile。 */
   private profileCache = new Map<string, { profile: DouyinProfile; sources: string[] }>();
@@ -753,6 +791,49 @@ export class DouyinApiDraft {
     private checkIdentity: () => Promise<void>,
     private categoryAgent?: CategoryAttributeAgent,
   ) {}
+
+  /** 只读探测抖店目标类目的真实属性 Schema 与运费模板（不保存草稿、不写任何店铺数据）。 */
+  async probeCategorySchema(
+    shop: Shop,
+    categoryInput: string,
+  ): Promise<{
+    categoryPath: string;
+    catId: number;
+    properties: CategoryPropertySpec[];
+    freightTemplates: string[];
+  }> {
+    const readonlyContext: ExecutionContext = {
+      guard: () => {},
+      patch: () => {},
+      step: async (_name: string, fn: () => Promise<unknown>) => fn(),
+      log: () => {},
+    } as unknown as ExecutionContext;
+    const pathArr = String(categoryInput || '')
+      .split(/[>/｜|→]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const resolved = await this.resolveCategory(shop, readonlyContext, pathArr);
+    const leaf = resolved.leaf;
+    const schema = await this.schema(shop, readonlyContext, leaf);
+    const properties = extractDouyinCategorySchema(schema);
+    const categoryPath = pathArr.join(' > ') || categoryInput.trim();
+    const freightTemplates: string[] = [];
+    try {
+      const opts = await this.freightOptions(shop, readonlyContext);
+      for (const o of opts || []) {
+        const label = String(o?.label || '').trim();
+        if (label && !freightTemplates.includes(label)) freightTemplates.push(label);
+      }
+    } catch {
+      // 运费模板拉取失败不影响类目属性探测
+    }
+    return {
+      categoryPath,
+      catId: Number(leaf) || 0,
+      properties,
+      freightTemplates,
+    };
+  }
 
   /** 配置：默认值 → <userData>/douyin/profile.json → <userData>/douyin/shops/<id>.json */
   private profile(shop?: Shop): DouyinProfile {

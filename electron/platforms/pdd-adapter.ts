@@ -202,6 +202,17 @@ export class PddAdapter {
     private decrypt: (shop: Shop) => Promise<string>,
     private categoryAgent?: CategoryAttributeAgent,
   ) {}
+
+  async probeCategorySchema(shop: Shop, category: string) {
+    await this.bridge.connect(shop.browserProfile);
+    await this.checkIdentity(shop);
+    return new PddApiDraft(
+      this.bridge,
+      this.directory,
+      () => this.checkIdentity(shop),
+      this.categoryAgent,
+    ).probeCategorySchema(shop, category);
+  }
   async inspectDiagnosis(t: Task, shop: Shop): Promise<PageFacts> {
     if (
       !t.shopSnapshot ||

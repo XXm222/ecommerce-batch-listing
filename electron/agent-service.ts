@@ -7,6 +7,7 @@ import {
   type ModelMessage,
   type ModelReply,
 } from './model-client';
+import { probeProviderModels } from './ai-image-providers';
 import type {
   AgentAction,
   AgentConfig,
@@ -465,6 +466,18 @@ export class AgentService {
     ]);
     if (!reply.message.content?.trim()) throw new Error('接口已响应，但没有返回模型回答');
     return { model: c.model, durationMs: Math.round(performance.now() - start) };
+  }
+  async probeModels(input: AgentConfigInput) {
+    const c = await this.credentials({
+      ...input,
+      model: input?.model?.trim() || 'probe-placeholder',
+    });
+    return probeProviderModels({
+      protocol: 'openai',
+      baseUrl: c.baseUrl,
+      apiKey: c.apiKey,
+      purpose: 'agent',
+    });
   }
   private note(id: string, message: string) {
     const t = this.store.all<Task>('tasks').find((t) => t.id === id);

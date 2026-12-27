@@ -120,6 +120,8 @@ export async function fitGeneratedImageToAsset(
   let finalName = input.fileName;
   if (!alreadyValid && processor) {
     const qualitySteps = [92, 85, 78, 70];
+    // 主图和详情图均做单张体积上限保护（3MB 内），避免详情大图超限落盘或上传失败
+    const maxBytes = MAIN_IMAGE_MAX_BYTES;
     let fitted: Buffer | null = null;
     for (const jpegQuality of qualitySteps) {
       const attempt = processor.fitToDimensions(
@@ -129,7 +131,7 @@ export async function fitGeneratedImageToAsset(
         { jpegQuality },
       );
       fitted = attempt;
-      if (!isMainLike || attempt.length < MAIN_IMAGE_MAX_BYTES) break;
+      if (attempt.length < maxBytes) break;
     }
     if (fitted) {
       candidate = fitted;

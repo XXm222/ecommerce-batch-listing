@@ -126,6 +126,7 @@ const api: DesktopApi = {
   agentConfig: () => call('agent:config'),
   saveAgentConfig: (input) => call('agent:save', input),
   testAgentConfig: (input) => call('agent:test', input),
+  probeAgentModels: (input) => call('agent:probeModels', input),
   categoryRecipesList: () => call('categoryRecipes:list'),
   categoryRecipeDetail: (input) => call('categoryRecipes:detail', input),
   categoryRecipeSetStatus: (input) => call('categoryRecipes:setStatus', input),
@@ -143,6 +144,31 @@ const api: DesktopApi = {
   aiImageConfigDelete: (id) => call('aiImage:configDelete', id),
   aiImageConfigSetActive: (id) => call('aiImage:configSetActive', id),
   aiImageConfigTest: (input) => call('aiImage:configTest', input),
+  aiImageConfigProbeModels: (input) => call('aiImage:configProbeModels', input),
+  categoryListProfiles: (filter) => call('category:listProfiles', filter),
+  categoryDeleteProfile: (id) => call('category:deleteProfile', id),
+  categoryProbeAndAdapt: (input) => call('category:probeAndAdapt', input),
+  categoryExportTemplate: (profileId) => call('category:exportTemplate', profileId),
+  diagnosticConfigGet: () => call('diagnostic:configGet'),
+  diagnosticConfigSave: (input) => call('diagnostic:configSave', input),
+  diagnosticBuild: (input) => call('diagnostic:build', input),
+  diagnosticExport: (bundle) => call('diagnostic:export', bundle),
+  diagnosticUpload: (input) => call('diagnostic:upload', input),
+  copilotChat: (input) => call('copilot:chat', input),
+  copilotCreateAndStartTask: (input) => call('copilot:createAndStartTask', input),
+  copilotPickFolder: () => call('copilot:pickFolder'),
+  copilotResolveDroppedPaths: (files) => {
+    const paths = Array.from(files || [])
+      .map((file) => {
+        try {
+          return webUtils.getPathForFile(file);
+        } catch {
+          return '';
+        }
+      })
+      .filter(Boolean);
+    return call('copilot:resolveDroppedPaths', paths);
+  },
   aiImagePickRefImages: () => call('aiImage:pickRefImages'),
   aiImageImportRefPaths: (files) => {
     const paths = Array.from(files || [])
@@ -160,6 +186,9 @@ const api: DesktopApi = {
   aiImageGenerateTitles: (input) => call('aiImage:generateTitles', input),
   aiImagePlanSlots: (input) => call('aiImage:planSlots', input),
   aiImageGenerateSlot: (input) => call('aiImage:generateSlot', input),
+  aiImageDistillStyle: (input) => call('aiImage:distillStyle', input),
+  aiImageDistillProductSuite: (input) => call('aiImage:distillProductSuite', input),
+  aiImageCancel: () => call('aiImage:cancel'),
   aiImageCommitProduct: (input) => call('aiImage:commitProduct', input),
   onWorkspaceChanged: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, ws: Parameters<typeof listener>[0]) =>

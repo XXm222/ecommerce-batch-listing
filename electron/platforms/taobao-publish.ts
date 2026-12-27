@@ -456,13 +456,116 @@ export const TB_DETECT_WORKBENCH_PUBLISH = script(
     `return {publishUrl,channel:isTmall?'tmall':(isTaobao?'taobao':null)};`,
 );
 
+export type TaobaoFileInputCandidate = {
+  accept?: string;
+  multiple?: boolean;
+  disabled?: boolean;
+  id?: string;
+  name?: string;
+  className?: string;
+  closestId?: string;
+  visible?: boolean;
+  isCarrier?: boolean;
+};
+
+/**
+ * 从页面所有 `input[type=file]` 中选出最可能是「以图发品 / 主图上传」的控件下标。
+ * 不再写死精确 `accept="image/jpg, image/bmp, image/png, image/jpeg"` 字符串，
+ * 兼容新版天猫/淘宝改成 `image/*`、增删格式或调整空格顺序的情况。
+ */
+export function pickTaobaoImageUploadInput(candidates: TaobaoFileInputCandidate[]): number {
+  let bestIndex = -1;
+  let bestScore = -1;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const c = candidates[i];
+    if (!c || c.disabled || c.isCarrier) continue;
+    const accept = String(c.accept || '')
+      .trim()
+      .toLowerCase();
+    const closestId = String(c.closestId || '').toLowerCase();
+    // 排除仅视频上传、以及吊牌/资质确认等非主图位隐藏 input
+    if (accept.includes('video/') && !accept.includes('image/')) continue;
+    if (/diaopai|cert|license|qualif|video/i.test(`${closestId} ${c.name || ''} ${c.id || ''}`))
+      continue;
+
+    let score = 0;
+    if (accept === 'image/jpg, image/bmp, image/png, image/jpeg') score += 100;
+    else if (accept.includes('image/')) score += 70;
+    else if (!accept) score += 20;
+    else continue; // 明确限定为非图片类型（如 .xlsx/.pdf/.csv）
+
+    if (c.multiple) score += 25;
+    if (c.visible) score += 15;
+    if (/upload|image|pic|photo|ai/i.test(`${c.className || ''} ${c.name || ''} ${c.id || ''}`))
+      score += 5;
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestIndex = i;
+    }
+  }
+  return bestIndex;
+}
+
+/** 合并主图与详情图供「以图发品」一次上传，去除重复的同一本地图片文件。 */
+export function dedupeTaobaoUploadFiles(mainFiles: string[], detailFiles: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const file of [...mainFiles, ...detailFiles]) {
+    const key = String(file || '').trim();
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    out.push(key);
+  }
+  return out;
+}
+
 /** 检查当前发品入口页状态：是否就绪，或命中跨平台权限错误页。 */
 export const TB_PUBLISH_ENTRY_STATE = script(
   `const body=(document.body?.innerText||'').replace(/\\s+/g,' ').trim();` +
     `const errMatch=body.match(/(?:商品发布错误|商品类目未授权|非天猫商家|不是天猫商家|仅限天猫商家|没有发布权限|无权访问此页面|暂无权限发布)[^。\\n]{0,60}/);` +
-    `const aiTab=document.querySelectorAll('.item-tab').length>0;` +
-    `const uploadReady=[...document.querySelectorAll('input[type=file]')].length>0;` +
-    `return {url:location.href,host:location.hostname,error:errMatch?errMatch[0]:'',aiTab,uploadReady};`,
+    `const collectFiles=(root,out)=>{if(!root)return;for(const el of root.querySelectorAll('input[type=file]'))out.push(el);for(const host of root.querySelectorAll('*')){if(host.shadowRoot)collectFiles(host.shadowRoot,out);}};` +
+    `const tabs=[...document.querySelectorAll('.item-tab')].filter(shown).map(e=>({text:(e.innerText||'').trim(),active:/active|selected|current/i.test(String(e.className||''))||e.getAttribute('aria-selected')==='true'}));` +
+    `const aiTab=tabs.some(t=>t.text==='以图发品');` +
+    `const aiTabActive=tabs.some(t=>t.text==='以图发品'&&t.active);` +
+    `const allFiles=[];collectFiles(document,allFiles);` +
+    `const fileInputs=allFiles.filter(e=>!e.disabled&&!e.hasAttribute('data-tb-upload-carrier'));` +
+    `const imageInputReady=fileInputs.some(e=>{const a=String(e.getAttribute('accept')||'').toLowerCase();return a.includes('image/')||(!a&&e.multiple);});` +
+    `return {url:location.href,host:location.hostname,error:errMatch?errMatch[0]:'',aiTab,aiTabActive,uploadReady:imageInputReady,imageInputReady};`,
+);
+
+/** 扫描并标记页面上最匹配「以图发品」的图片上传 input（支持穿透 open Shadow DOM），找不到时返回完整诊断清单。 */
+export const TB_LOCATE_IMAGE_UPLOAD_INPUT = script(
+  `const inputs=[];` +
+    `const walk=(root,inShadow)=>{if(!root)return;for(const el of root.querySelectorAll('input[type=file]'))inputs.push({el,inShadow});for(const host of root.querySelectorAll('*')){if(host.shadowRoot)walk(host.shadowRoot,true);}};` +
+    `walk(document,false);` +
+    `for(const {el} of inputs)el.removeAttribute('data-tb-ai-upload');` +
+    `const items=inputs.map(({el:e,inShadow},index)=>{` +
+    `const closest=e.closest('[id^="sell-field-"],[id]');` +
+    `const accept=String(e.getAttribute('accept')||'');` +
+    `const parentVisible=e.parentElement?shown(e.parentElement):false;` +
+    `return {index,accept,multiple:!!e.multiple,disabled:!!e.disabled,id:e.id||'',name:e.name||'',className:String(e.className||''),closestId:closest?closest.id:'',visible:shown(e)||parentVisible,isCarrier:e.hasAttribute('data-tb-upload-carrier'),inShadow};` +
+    `});` +
+    `let bestIndex=-1,bestScore=-1;` +
+    `for(const c of items){` +
+    `if(c.disabled||c.isCarrier)continue;` +
+    `const a=c.accept.trim().toLowerCase();` +
+    `if(a.includes('video/')&&!a.includes('image/'))continue;` +
+    `if(/diaopai|cert|license|qualif|video/i.test(c.closestId+' '+c.name+' '+c.id))continue;` +
+    `let score=0;` +
+    `if(a==='image/jpg, image/bmp, image/png, image/jpeg')score+=100;` +
+    `else if(a.includes('image/'))score+=70;` +
+    `else if(!a)score+=20;` +
+    `else continue;` +
+    `if(c.multiple)score+=25;` +
+    `if(c.visible)score+=15;` +
+    `if(/upload|image|pic|photo|ai/i.test(c.className+' '+c.name+' '+c.id))score+=5;` +
+    `if(score>bestScore){bestScore=score;bestIndex=c.index;}` +
+    `}` +
+    `let selector='';` +
+    `if(bestIndex>=0&&inputs[bestIndex]){inputs[bestIndex].el.setAttribute('data-tb-ai-upload','1');selector='input[data-tb-ai-upload="1"]';}` +
+    `const tabs=[...document.querySelectorAll('.item-tab')].filter(shown).map(e=>(e.innerText||'').trim());` +
+    `return {selector,url:location.href,tabs,inputs:items.map(({index,accept,multiple,disabled,id,name,closestId,visible,inShadow})=>({index,accept,multiple,disabled,id,name,closestId,visible,inShadow}))};`,
 );
 
 /** 「确认，下一步」是否可用。 */
@@ -898,7 +1001,9 @@ export class TaobaoPublish {
                   host: string;
                   error: string;
                   aiTab: boolean;
+                  aiTabActive?: boolean;
                   uploadReady: boolean;
+                  imageInputReady?: boolean;
                 }>(TB_PUBLISH_ENTRY_STATE);
                 if (s?.error || s?.aiTab || s?.uploadReady) return s;
                 return false;
@@ -910,12 +1015,12 @@ export class TaobaoPublish {
               lastError = `发品入口不匹配（${state.host}）：${state.error}`;
               continue;
             }
-            if (!state.uploadReady && state.aiTab) {
+            if (state.aiTab && !state.imageInputReady) {
               await this.clickUntil(
                 script(
                   `const e=[...document.querySelectorAll('.item-tab')].find(x=>shown(x)&&(x.innerText||'').trim()==='以图发品');if(!e)return '';e.setAttribute('__ATTR__','1');return '[__ATTR__]';`,
                 ),
-                `[...document.querySelectorAll('input[type=file]')].length>0`,
+                `[...document.querySelectorAll('input[type=file]')].some(e=>{if(e.disabled||e.hasAttribute('data-tb-upload-carrier'))return false;const a=String(e.getAttribute('accept')||'').toLowerCase();return a.includes('image/')||(!a&&e.multiple);})`,
                 '切换到以图发品',
               );
             }
@@ -933,15 +1038,45 @@ export class TaobaoPublish {
     );
 
     // 3) 一次多传：系统会「剪裁并分装归类」，主图进 1:1主图、其余进宝贝详情。
-    //    只传一张会导致详情页只有一张图，所以这里必须一次把所有图传上去。
+    //    只传一张会导致详情页只有一张图，所以这里必须一次把所有图传上去（去重防重复图）。
     await this.deps.step(
       '上传轮播图与详情图',
       async () => {
-        const files = [...mainFiles, ...detailFiles].map((file) => ({
+        const located = await this.bridge
+          .wait(
+            async () => {
+              this.deps.guard();
+              const res = await this.bridge.eval<{
+                selector: string;
+                url: string;
+                tabs: string[];
+                inputs: Record<string, unknown>[];
+              }>(TB_LOCATE_IMAGE_UPLOAD_INPUT);
+              return res?.selector ? res : false;
+            },
+            15000,
+            '找不到图片上传控件',
+          )
+          .catch(async (error) => {
+            if (!(error instanceof ExecutionError && error.code === 'page_timeout')) throw error;
+            const diag = await this.bridge
+              .eval<{ url: string; tabs: string[]; inputs: Record<string, unknown>[] }>(
+                TB_LOCATE_IMAGE_UPLOAD_INPUT,
+              )
+              .catch(() => ({ url: '', tabs: [], inputs: [] }));
+            throw new ExecutionError(
+              'form_changed',
+              `找不到图片上传控件（页面共检测到 ${diag.inputs.length} 个文件输入框；当前页：${diag.url || '未知'}）`,
+              'inspect_form',
+              true,
+              diag,
+            );
+          });
+        const files = dedupeTaobaoUploadFiles(mainFiles, detailFiles).map((file) => ({
           path: file,
           name: path.basename(file),
         }));
-        await this.bridge.uploadMany(TAOBAO_IMAGE_UPLOAD_SELECTOR, files);
+        await this.bridge.uploadMany(located.selector, files);
         // 只等按钮出现，不等它「看起来可用」：实测「确认，下一步」会一直挂着
         // disabled 属性（且半透明、cursor:not-allowed），但点击实际有效。
         // 真正的判定交给下一步的「点击 → 等表单出现」。

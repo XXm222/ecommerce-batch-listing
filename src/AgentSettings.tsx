@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   ChevronDown,
@@ -8,8 +8,11 @@ import {
   EyeOff,
   LoaderCircle,
   PauseCircle,
+  Radar,
+  Search,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { Modal } from './components';
 import { platformMeta } from './platforms';
@@ -19,8 +22,8 @@ import type {
   CategoryRecipeDetail,
   CategoryRecipeStatus,
   CategoryRecipeSummary,
+  ProbedModelInfo,
 } from './types';
-
 const editable = (c: AgentConfig): AgentConfigInput => ({
   baseUrl: c.baseUrl,
   model: c.model,
@@ -58,6 +61,8 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
     [error, setError] = useState(''),
     [message, setMessage] = useState(''),
     [visible, setVisible] = useState(false);
+  const [probedModels, setProbedModels] = useState<ProbedModelInfo[]>([]);
+  const [probeFilter, setProbeFilter] = useState('');
   const [fieldError, setFieldError] = useState<'baseUrl' | 'model' | 'apiKey' | null>(null);
   const addressRef = useRef<HTMLInputElement>(null),
     modelRef = useRef<HTMLInputElement>(null),
@@ -98,8 +103,13 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
     setError('');
     setFieldError(null);
   };
+  const filteredProbedModels = useMemo(() => {
+    const q = probeFilter.trim().toLowerCase();
+    if (!q) return probedModels;
+    return probedModels.filter((m) => m.id.toLowerCase().includes(q));
+  }, [probedModels, probeFilter]);
 
-  const perform = async (kind: 'save' | 'test') => {
+  const perform = async (kind: 'save' | 'test' | 'probe') => {
     if (loading || busy) return;
     setBusy(kind);
     setError('');
@@ -120,6 +130,11 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
             : '设置已保存；使用云端模型自动适配新类目还需要填写 API Key。',
         );
         setVisible(false);
+      } else if (kind === 'probe') {
+        const res = await window.desktop.probeAgentModels(input);
+        setProbedModels(res.models);
+        setProbeFilter('');
+        setMessage(res.message);
       } else {
         const result = await window.desktop.testAgentConfig(input);
         setMessage(
@@ -308,17 +323,81 @@ export function AgentSettings({ onClose }: { onClose: () => void }) {
           </label>
           <label>
             模型名称
-            <input
-              ref={modelRef}
-              aria-invalid={fieldError === 'model'}
-              aria-describedby={fieldError === 'model' ? 'agent-settings-error' : undefined}
-              autoComplete="off"
-              placeholder="例如 deepseek-chat / qwen-plus"
-              value={input.model}
-              onChange={(e) => change({ model: e.target.value })}
-            />
-            <small>支持标准 JSON 文本输出的通用模型即可，无需昂贵推理模型。</small>
+            <div className="model-probe-input-row">
+              <input
+                ref={modelRef}
+                aria-invalid={fieldError === 'model'}
+                aria-describedby={fieldError === 'model' ? 'agent-settings-error' : undefined}
+                autoComplete="off"
+                placeholder="例如 deepseek-chat / qwen-plus"
+                value={input.model}
+                onChange={(e) => change({ model: e.target.value })}
+              />
+              <button
+                type="button"
+                className="button model-probe-btn"
+                disabled={!!busy || loading}
+                onClick={() => void perform('probe')}
+                title="免费拉取当前接口可用模型列表（仅查 /models，不扣额度）"
+              >
+                {busy === 'probe' ? (
+                  <LoaderCircle size={14} className="spin" />
+                ) : (
+                  <Radar size={14} strokeWidth={1.75} />
+                )}
+                {busy === 'probe' ? '探测中…' : '探测模型'}
+              </button>
+            </div>
+            <small>
+              支持标准 JSON 输出的通用模型即可；带「识图」标签的可同时用于风格蒸馏与目录看图整理。
+            </small>
           </label>
+          {probedModels.length > 0 ? (
+            <div className="model-probe-panel">
+              <div className="model-probe-head">
+                <div className="model-probe-search">
+                  <Search size={13} strokeWidth={1.75} />
+                  <input
+                    type="text"
+                    placeholder={`筛选模型（共 ${probedModels.length} 个，点击填入）`}
+                    value={probeFilter}
+                    onChange={(e) => setProbeFilter(e.target.value)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setProbedModels([])}
+                  aria-label="收起模型列表"
+                  title="收起"
+                >
+                  <X size={14} strokeWidth={1.75} />
+                </button>
+              </div>
+              <div className="model-probe-list">
+                {filteredProbedModels.slice(0, 60).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    className={`model-probe-item ${input.model === m.id ? 'active' : ''}`}
+                    onClick={() => {
+                      change({ model: m.id });
+                      setMessage(`已填入模型「${m.id}」，记得点「保存设置」`);
+                    }}
+                  >
+                    <span className="model-probe-id">{m.id}</span>
+                    <span className="model-probe-tags">
+                      {m.vision ? <span className="model-probe-tag vision">识图</span> : null}
+                      {m.recommended ? <span className="model-probe-tag">推荐</span> : null}
+                    </span>
+                  </button>
+                ))}
+                {filteredProbedModels.length === 0 ? (
+                  <div className="model-probe-empty">没有匹配「{probeFilter}」的模型</div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           <label>
             API Key
             <div className="agent-key">

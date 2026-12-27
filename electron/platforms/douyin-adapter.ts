@@ -113,6 +113,19 @@ export class DouyinAdapter implements PlatformAdapter {
     private readonly categoryAgent?: CategoryAttributeAgent,
   ) {}
 
+  async probeCategorySchema(shop: Shop, category: string) {
+    const bridge = await this.open(true, shop);
+    await this.enterShop(bridge, shop);
+    await this.ensureTargetShop(bridge, shop);
+    await this.checkIdentity(bridge, shop);
+    return new DouyinApiDraft(
+      bridge,
+      this.userDataDirectory,
+      () => this.checkIdentity(bridge, shop),
+      this.categoryAgent,
+    ).probeCategorySchema(shop, category);
+  }
+
   /** 调试用：主进程 stdout 在 Windows GUI 下抓不到，只能写文件。 */
   private trace(message: string) {
     if (process.env.GOODS_DOUYIN_TRACE !== '1') return;

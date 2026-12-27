@@ -20,6 +20,7 @@
     "src/product-checks.ts",
     "src/task-progress.ts",
     "src/product-list.ts",
-    "src/workspace-state.ts"
+    "src/workspace-state.ts",
+    "src/ai-image-prompt-presets.ts"
   ]
 }

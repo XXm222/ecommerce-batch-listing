@@ -9,8 +9,9 @@ import {
   DOUYIN_SALE_FIELDS,
   isDouyinProduct,
   isTaobaoProduct,
+  newProduct,
 } from '../src/domain';
-import type { Asset, Product, Shop } from '../src/types';
+import type { Asset, CategoryAdaptationProfile, Product, Shop } from '../src/types';
 
 const array = (value: any): any[] =>
   value == null || value === '' ? [] : Array.isArray(value) ? value : [value];
@@ -66,7 +67,12 @@ export async function exportProductFiles(
 }
 
 /** Export the shipped operator template; image previews retain the original file bytes. */
-export async function exportProductWorkbook(p: Product, template: string, assetsDirectory: string) {
+export async function exportProductWorkbook(
+  p: Product,
+  template: string,
+  assetsDirectory: string,
+  options?: { attributeHints?: Record<string, string>; fieldHints?: Record<string, string> },
+) {
   const douyin = path.basename(template) === DOUYIN_WORKBOOK_TEMPLATE;
   const taobao = !douyin && isTaobaoProduct(p);
   const zip = await JSZip.loadAsync(await fs.readFile(template));
@@ -205,6 +211,9 @@ export async function exportProductWorkbook(p: Product, template: string, assets
         info[label],
         ['参考价（元）', '满2件折扣（折）', '返点比例（%）'].includes(label),
       );
+    if (options?.fieldHints?.[label]) {
+      set(0, Number(row['@r']), 3, options.fieldHints[label]);
+    }
     delete douyinInfo[label];
   }
   // 属性区从模板真正的「属性名称」表头下面一行开始写，不再按固定行号，
@@ -238,6 +247,9 @@ export async function exportProductWorkbook(p: Product, template: string, assets
     set(0, attributeStart + i, 0, a.name);
     set(0, attributeStart + i, 1, a.value);
     set(0, attributeStart + i, 2, a.required ? '是' : '否');
+    if (options?.attributeHints?.[a.name]) {
+      set(0, attributeStart + i, 3, options.attributeHints[a.name]);
+    }
   }
   // 旧抖店模板缺少部分可选字段，追加并标明字段用途以便导回。
   let nextInfoRow = Math.max(...rows[0].map((row) => Number(row['@r']))) + 1;
@@ -422,4 +434,66 @@ export async function exportProductWorkbook(p: Product, template: string, assets
   const output = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' });
   if (output.length > 80 * 1024 * 1024) throw Error('导出的 Excel 超过 80MB，请减少图片');
   return output;
+}
+
+/**
+ * 为已适配的「店铺 × 类目」生成专属标准可导入 Excel 上传素材：
+ * 预填准确类目路径、店铺可用运费模板与该类目所有必填/常用属性及合法选项说明，
+ * 运营填完后可直接导回软件零报错批量存草稿。
+ */
+export async function exportCategoryAdaptedTemplate(
+  profile: CategoryAdaptationProfile,
+  baseTemplatePath: string,
+  assetsDirectory: string,
+): Promise<Buffer> {
+  const sample = newProduct();
+  sample.code = `TPL-${profile.catId || Date.now().toString(36).toUpperCase().slice(-4)}-01`;
+  sample.title = `【${profile.categoryPath.split('>').at(-1)?.trim() || '类目示例'}】请替换为你的商品标题`;
+  sample.category = profile.categoryPath;
+  sample.brand = profile.defaultValues['品牌'] || '无品牌';
+  sample.freight = profile.freightTemplates[0] || '';
+  sample.shipping = profile.shippingDefault || '48小时内发货';
+  sample.source = `类目专属适配模板：${profile.shopName || profile.platform}（${profile.categoryPath}）`;
+  sample.skus = [
+    {
+      spec: '默认规格',
+      group: '99',
+      single: '119',
+      stock: '100',
+    },
+  ];
+
+  const attributeHints: Record<string, string> = {};
+  const orderedProps = [...(profile.properties || [])].sort(
+    (a, b) => Number(b.required) - Number(a.required),
+  );
+  sample.attributes = orderedProps.slice(0, 45).map((spec) => {
+    const typeLabel =
+      spec.controlType === 'multi'
+        ? `多选${spec.maxChoose ? `（最多${spec.maxChoose}项，用顿号分隔）` : ''}`
+        : spec.controlType === 'single'
+          ? '单选'
+          : `文本${spec.unit ? `（单位：${spec.unit}）` : ''}`;
+    const optsPreview = spec.options.length
+      ? `可选值：${spec.options.slice(0, 12).join(' / ')}${spec.options.length > 12 ? ` 等${spec.options.length}项` : ''}`
+      : '请按实际商品填写';
+    attributeHints[spec.name] =
+      `${spec.required ? '【必填】' : '选填'}${typeLabel}；${optsPreview}`;
+    return {
+      name: spec.name,
+      value: profile.defaultValues[spec.name] || '',
+      required: spec.required,
+    };
+  });
+
+  const fieldHints: Record<string, string> = {};
+  if (profile.freightTemplates.length) {
+    fieldHints['运费模板'] =
+      `本店铺可用运费模板：${profile.freightTemplates.slice(0, 8).join(' / ')}`;
+  }
+
+  return exportProductWorkbook(sample, baseTemplatePath, assetsDirectory, {
+    attributeHints,
+    fieldHints,
+  });
 }
