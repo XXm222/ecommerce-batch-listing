@@ -6,6 +6,7 @@ const os = require('node:os');
 
 const {
   BitBrowserClient,
+  maskBitBrowserRemark,
   normalizeBitBrowserApiUrl,
 } = require('../dist-electron/electron/bitbrowser-client');
 const { CdpTransport, buildAxTree } = require('../dist-electron/electron/cdp-transport');
@@ -317,6 +318,34 @@ test('ShopService 保存/清除比特浏览器窗口绑定并拦截同平台重�
     });
     assert.equal(cleared.browserProfile, undefined);
 
+    // 单独通过 bindBrowser 绑定、防冲突、解绑（不改动原有密码凭据）
+    const reBound = service.bindBrowser(shopA.id, {
+      provider: 'bitbrowser',
+      profileId: '36c698cdc37c456dadaf3fcf363dfbc4',
+      profileSeq: 3,
+      profileName: '拼多多',
+    });
+    assert.equal(reBound.browserProfile?.profileId, '36c698cdc37c456dadaf3fcf363dfbc4');
+    assert.equal(reBound.credentialsSaved, true);
+    assert.ok(store.secret(shopA.id));
+
+    const shopB = await service.save({
+      name: '拼多多二号店',
+      account: 'shopb:sub',
+      password: 'demo-password',
+      platform: 'pdd',
+    });
+    assert.throws(
+      () =>
+        service.bindBrowser(shopB.id, {
+          provider: 'bitbrowser',
+          profileId: '36c698cdc37c456dadaf3fcf363dfbc4',
+        }),
+      /已绑定到店铺「Mandla旗舰店」/,
+    );
+    const unbound = service.bindBrowser(shopA.id, null);
+    assert.equal(unbound.browserProfile, undefined);
+
     const bridge = new BrowserBridge('https://mms.pinduoduo.com/home/');
     assert.equal(bridge.sameProfile(undefined), true);
     assert.equal(
@@ -327,4 +356,64 @@ test('ShopService 保存/清除比特浏览器窗口绑定并拦截同平台重�
     store.close();
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('maskBitBrowserRemark 脱敏备注中的手机号，inspectProfiles 合并运行状态与调试端口', async () => {
+  assert.equal(
+    maskBitBrowserRemark('业务二部 | 主账号 13112347187'),
+    '业务二部 | 主账号 131****7187',
+  );
+  assert.equal(maskBitBrowserRemark('编号 1234567890123 不误伤'), '编号 1234567890123 不误伤');
+
+  const fetchMock = async (url) => {
+    if (url.endsWith('/browser/list')) {
+      return {
+        ok: true,
+        async json() {
+          return {
+            success: true,
+            data: {
+              list: [
+                {
+                  id: 'win-1',
+                  seq: 1,
+                  name: '拼多多-01 Mandla旗舰店',
+                  coreProduct: 'chrome',
+                  coreVersion: '148',
+                  status: 1,
+                  remark: '主账号 13100007187',
+                },
+                {
+                  id: 'win-2',
+                  seq: 2,
+                  name: '抖音-01',
+                  coreProduct: 'chrome',
+                  coreVersion: '148',
+                  status: 0,
+                  remark: '',
+                },
+              ],
+            },
+          };
+        },
+      };
+    }
+    if (url.endsWith('/browser/pids/all')) {
+      return { ok: true, async json() { return { success: true, data: { 'win-1': 81028 } }; } };
+    }
+    if (url.endsWith('/browser/ports')) {
+      return { ok: true, async json() { return { success: true, data: { 'win-1': '60730' } }; } };
+    }
+    throw new Error(`unexpected ${url}`);
+  };
+
+  const client = new BitBrowserClient('http://127.0.0.1:54345', fetchMock);
+  const res = await client.inspectProfiles();
+  assert.equal(res.available, true);
+  assert.equal(res.profiles.length, 2);
+  assert.equal(res.profiles[0].remark, '主账号 131****7187');
+  assert.equal(res.profiles[0].running, true);
+  assert.equal(res.profiles[0].debugPort, '60730');
+  assert.equal(res.profiles[1].running, false);
+  assert.equal(res.profiles[1].debugPort, undefined);
 });

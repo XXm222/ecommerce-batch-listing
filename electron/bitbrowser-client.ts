@@ -7,6 +7,22 @@
 
 export const BITBROWSER_DEFAULT_URL = 'http://127.0.0.1:54345';
 
+let configuredDefaultApiUrl = BITBROWSER_DEFAULT_URL;
+
+export function getDefaultBitBrowserApiUrl(): string {
+  return configuredDefaultApiUrl;
+}
+
+export function setDefaultBitBrowserApiUrl(raw?: string): string {
+  configuredDefaultApiUrl = normalizeBitBrowserApiUrl(raw);
+  return configuredDefaultApiUrl;
+}
+
+/** 对备注中的 11 位中国大陆手机号做脱敏处理（例如 131****7187）。 */
+export function maskBitBrowserRemark(text: string): string {
+  return String(text || '').replace(/(?<!\d)(1[3-9]\d)\d{4}(\d{4})(?!\d)/g, '$1****$2');
+}
+
 export type BitBrowserProfile = {
   id: string;
   seq: number;
@@ -16,6 +32,8 @@ export type BitBrowserProfile = {
   cdpSupported: boolean;
   status: number;
   remark: string;
+  running?: boolean;
+  debugPort?: string;
 };
 
 export type BitBrowserOpenResult = {
@@ -28,6 +46,12 @@ export type BitBrowserHealth = {
   available: boolean;
   message: string;
   apiUrl: string;
+};
+
+export type BitBrowserInspectResult = BitBrowserHealth & {
+  latencyMs?: number;
+  checkedAt?: string;
+  profiles: BitBrowserProfile[];
 };
 
 type FetchLike = (
@@ -80,7 +104,7 @@ export class BitBrowserClient {
   private readonly fetchImpl: FetchLike;
 
   constructor(apiUrl?: string, fetchImpl: FetchLike = fetch as unknown as FetchLike) {
-    this.apiUrl = normalizeBitBrowserApiUrl(apiUrl);
+    this.apiUrl = normalizeBitBrowserApiUrl(apiUrl || configuredDefaultApiUrl);
     this.fetchImpl = fetchImpl;
   }
 
@@ -164,11 +188,76 @@ export class BitBrowserClient {
           coreVersion: String(item.coreVersion || '').trim(),
           cdpSupported: coreProduct === 'chrome',
           status: typeof item.status === 'number' ? item.status : Number(item.status || 0),
-          remark: String(item.remark || '').trim(),
+          remark: maskBitBrowserRemark(String(item.remark || '').trim()),
         };
       })
       .filter((item): item is BitBrowserProfile => item !== null)
       .sort((a, b) => a.seq - b.seq);
+  }
+
+  /** 只读查询当前存活窗口 PID 与本地调试端口（失败时优雅降级，不影响窗口列表展示）。 */
+  async listRuntimeStatus(): Promise<{
+    pids: Record<string, number>;
+    ports: Record<string, string>;
+  }> {
+    const [pidsRes, portsRes] = await Promise.all([
+      this.post<Record<string, unknown>>('/browser/pids/all', {}, 3000).catch(() => null),
+      this.post<Record<string, unknown>>('/browser/ports', {}, 3000).catch(() => null),
+    ]);
+    const pids: Record<string, number> = {};
+    if (pidsRes && typeof pidsRes === 'object') {
+      for (const [id, rawPid] of Object.entries(pidsRes)) {
+        const pid = Number(rawPid);
+        if (id && Number.isFinite(pid) && pid > 0) pids[id] = pid;
+      }
+    }
+    const ports: Record<string, string> = {};
+    if (portsRes && typeof portsRes === 'object') {
+      for (const [id, rawPort] of Object.entries(portsRes)) {
+        const text = String(rawPort ?? '').trim();
+        if (id && /^\d{2,5}$/.test(text)) ports[id] = text;
+      }
+    }
+    return { pids, ports };
+  }
+
+  /** 一次性检测本机接口状态、延迟与全部窗口的实时运行状态和调试端口（纯只读）。 */
+  async inspectProfiles(pageSize = 200): Promise<BitBrowserInspectResult> {
+    const started = Date.now();
+    const checkedAt = new Date().toISOString();
+    try {
+      const [profiles, runtime] = await Promise.all([
+        this.listProfiles(pageSize),
+        this.listRuntimeStatus(),
+      ]);
+      const latencyMs = Math.max(1, Date.now() - started);
+      const enriched = profiles.map((p) => {
+        const debugPort = runtime.ports[p.id];
+        const running = Boolean(runtime.pids[p.id] || debugPort);
+        return {
+          ...p,
+          running,
+          ...(debugPort ? { debugPort } : {}),
+        };
+      });
+      return {
+        available: true,
+        message: '已连接本机比特浏览器',
+        apiUrl: this.apiUrl,
+        latencyMs,
+        checkedAt,
+        profiles: enriched,
+      };
+    } catch (error) {
+      return {
+        available: false,
+        message: (error as Error).message || '比特浏览器未启动',
+        apiUrl: this.apiUrl,
+        latencyMs: Math.max(1, Date.now() - started),
+        checkedAt,
+        profiles: [],
+      };
+    }
   }
 
   /** 启动或复用指定比特窗口并返回本机 CDP WebSocket 地址。 */

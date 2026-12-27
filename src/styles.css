@@ -10834,3 +10834,975 @@ dialog.modal[open],
 .picker-diff-foot .shop-rule-note.is-error {
   color: var(--bad);
 }
+
+/* ==========================================================================
+   比特浏览器管理页与可视化选窗弹窗
+   ========================================================================== */
+
+.bit-manager-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bit-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 16px 20px;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  flex-wrap: wrap;
+}
+
+.bit-status-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 240px;
+  flex: 1;
+}
+
+.bit-status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border: 1px solid var(--brand-border);
+}
+
+.bit-status-icon.warn {
+  background: var(--amber-bg);
+  color: var(--warn);
+  border-color: #f3d7a8;
+}
+
+.bit-status-icon.wait {
+  background: #f1f5f9;
+  color: var(--ink-2);
+  border-color: var(--rule);
+}
+
+.bit-status-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bit-status-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bit-status-title strong {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.bit-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.bit-status-pill i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.bit-status-pill.ok {
+  background: var(--green-bg);
+  color: var(--ok);
+}
+
+.bit-status-pill.warn {
+  background: var(--amber-bg);
+  color: var(--warn);
+}
+
+.bit-status-pill.info {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.bit-status-meta {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.45;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bit-status-meta code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--ink-2);
+}
+
+.bit-status-metrics {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 8px;
+}
+
+.bit-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 58px;
+}
+
+.bit-metric span {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.bit-metric strong {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.bit-metric strong small {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.bit-manager-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.bit-panel {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.bit-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+}
+
+.bit-panel-head h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.bit-panel-head p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  line-height: 1.45;
+}
+
+.bit-panel-head-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.bit-panel-count {
+  font-size: 12px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.bit-panel-count strong {
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.bit-platform-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 18px 12px;
+  flex-wrap: wrap;
+}
+
+.bit-filter-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bit-filter-pill {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--rule);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.14s var(--ease),
+    border-color 0.14s var(--ease),
+    color 0.14s var(--ease);
+}
+
+.bit-filter-pill:hover {
+  background: var(--row-hover);
+  color: var(--ink);
+}
+
+.bit-filter-pill.active {
+  background: var(--brand-soft);
+  border-color: var(--brand-border);
+  color: var(--brand);
+  font-weight: 600;
+}
+
+.bit-shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 18px 16px;
+  max-height: calc(100dvh - 360px);
+  min-height: 200px;
+  overflow-y: auto;
+}
+
+.bit-shop-card {
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  padding: 13px 14px;
+  background: #ffffff;
+  transition:
+    border-color 0.15s var(--ease),
+    box-shadow 0.15s var(--ease);
+}
+
+.bit-shop-card.is-bound {
+  border-color: var(--brand-border);
+  background: linear-gradient(180deg, #f9fcfb 0%, #ffffff 42%);
+}
+
+.bit-shop-card:hover {
+  border-color: var(--brand-border);
+  box-shadow: 0 2px 8px rgba(22, 26, 33, 0.04);
+}
+
+.bit-shop-card-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.bit-shop-card-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.bit-shop-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bit-shop-card-title strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.bit-shop-account {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bit-shop-card-divider {
+  height: 1px;
+  margin: 11px 0;
+  border-top: 1px dashed var(--rule);
+}
+
+.bit-shop-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bit-bound-window {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.bit-bound-window-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bit-bound-window-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bit-shop-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.bit-shop-actions .button {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.bit-action-primary {
+  border-color: var(--brand-border) !important;
+  color: var(--brand) !important;
+  background: var(--brand-soft) !important;
+}
+
+.bit-action-primary:hover:not(:disabled) {
+  background: var(--brand-tint) !important;
+}
+
+.bit-action-unbind:hover:not(:disabled) {
+  color: var(--bad) !important;
+  border-color: #fecaca !important;
+  background: #fef2f2 !important;
+}
+
+.bit-unbound-hint {
+  font-size: 12px;
+  color: var(--ink-3);
+  flex: 1;
+  min-width: 180px;
+}
+
+.bit-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.bit-pill.neutral {
+  background: #f1f5f9;
+  color: var(--ink-2);
+}
+
+.bit-pill.muted {
+  background: #f5f6f8;
+  color: var(--ink-3);
+}
+
+.bit-pill.ok {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.bit-pill.warn {
+  background: var(--amber-bg);
+  color: var(--warn);
+}
+
+.bit-seq-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.bit-seq-square {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--brand);
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.bit-run-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.bit-run-state i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.bit-run-state.on {
+  color: var(--ok);
+}
+
+.bit-run-state.off {
+  color: var(--ink-3);
+}
+
+.bit-run-state.warn {
+  color: var(--warn);
+}
+
+.bit-bind-tag {
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+
+.bit-bind-tag.current {
+  color: var(--brand);
+  font-weight: 500;
+}
+
+.bit-bind-tag.occupied {
+  color: var(--warn);
+}
+
+.bit-bind-tag.cross {
+  color: var(--ink-2);
+}
+
+.bit-bind-tag.free {
+  color: var(--ink-3);
+}
+
+.search.bit-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  height: 38px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--ink-3);
+  flex: 1 1 auto;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.search.bit-search input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  margin: 0 !important;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.search.bit-pool-search {
+  width: auto;
+  margin: 0 18px 12px;
+  flex: none;
+}
+
+.bit-pool-list {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 392px);
+  min-height: 220px;
+  overflow-y: auto;
+  border-top: 1px solid var(--rule-soft);
+}
+
+.bit-pool-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 18px;
+  border-bottom: 1px solid var(--rule-soft);
+  transition: background 0.12s var(--ease);
+}
+
+.bit-pool-row:last-child {
+  border-bottom: none;
+}
+
+.bit-pool-row:hover {
+  background: var(--row-hover);
+}
+
+.bit-pool-row.is-bound {
+  background: #fafdfb;
+}
+
+.bit-pool-row.is-unsupported {
+  opacity: 0.72;
+}
+
+.bit-pool-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.bit-pool-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bit-pool-name strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bit-pool-remark {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bit-pool-status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.bit-pool-open {
+  opacity: 0.7;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+
+.bit-pool-row:hover .bit-pool-open {
+  opacity: 1;
+  color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.bit-empty-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 40px 24px;
+  color: var(--ink-3);
+}
+
+.bit-empty-panel h3 {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.bit-empty-panel p {
+  margin: 0;
+  font-size: 12.5px;
+  max-width: 320px;
+  line-height: 1.5;
+}
+
+.bit-panel-foot {
+  margin-top: auto;
+  padding: 12px 18px;
+  border-top: 1px solid var(--rule-soft);
+  background: #fafbfc;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: var(--ink-3);
+}
+
+/* 可视化窗口选择弹窗 */
+dialog.modal.bit-picker-modal {
+  width: min(760px, calc(100vw - 48px));
+  max-width: calc(100vw - 48px);
+  max-height: calc(100dvh - 48px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+dialog.modal.bit-picker-modal:not([open]) {
+  display: none;
+}
+
+dialog.modal.bit-picker-modal .modal-head,
+dialog.modal.bit-picker-modal .modal-foot {
+  flex-shrink: 0;
+}
+
+.bit-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.bit-picker-target {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--brand-border);
+  background: var(--brand-soft);
+}
+
+.bit-picker-target-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.bit-picker-target-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bit-picker-target-title strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.bit-picker-target-copy p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+.bit-picker-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.bit-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 220px;
+  max-height: min(500px, calc(100dvh - 340px));
+  overflow-y: auto;
+  padding: 2px 4px 2px 2px;
+}
+
+.bit-picker-option {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--rule);
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.14s var(--ease),
+    background 0.14s var(--ease),
+    box-shadow 0.14s var(--ease);
+}
+
+.bit-picker-option:hover:not(:disabled) {
+  border-color: var(--brand-border);
+  background: #fafdfb;
+}
+
+.bit-picker-option.selected {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 1px var(--brand);
+}
+
+.bit-picker-option.disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  background: #f9fafb;
+}
+
+.bit-radio {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  flex-shrink: 0;
+  color: #ffffff;
+}
+
+.bit-radio.checked {
+  border-color: var(--brand);
+  background: var(--brand);
+}
+
+.bit-option-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.bit-option-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bit-option-title strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bit-option-remark {
+  margin: 2px 0 0;
+  font-size: 11.5px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bit-option-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.bit-picker-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  padding: 36px 20px;
+  color: var(--ink-3);
+  border: 1px dashed var(--rule);
+  border-radius: 10px;
+}
+
+.bit-picker-empty strong {
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.bit-picker-empty p {
+  margin: 0;
+  font-size: 12px;
+}
+
+/* 接口设置弹窗 */
+dialog.modal.bit-api-modal {
+  width: min(520px, calc(100vw - 48px));
+}
+
+.bit-api-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.bit-api-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bit-api-field > span {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.bit-api-field > small {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  line-height: 1.45;
+}
+
+/* ShopEditor 内的可视化选窗触发卡 */
+.shop-bit-selector-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--rule);
+  border-radius: 9px;
+  background: #fafbfc;
+}
+
+.shop-bit-selector-card.is-picked {
+  border-color: var(--brand-border);
+  background: var(--brand-soft);
+}
+
+.shop-bit-selected-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex: 1;
+}
+
+.shop-bit-selected-copy,
+.shop-bit-empty-copy {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shop-bit-selected-copy strong,
+.shop-bit-empty-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shop-bit-selected-copy span,
+.shop-bit-empty-copy span {
+  font-size: 11.5px;
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shop-bound-btn {
+  border: 1px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  transition:
+    background 0.14s var(--ease),
+    border-color 0.14s var(--ease);
+}
+
+.shop-bound-btn:hover:not(:disabled) {
+  border-color: var(--brand-border);
+  filter: brightness(0.97);
+}
+
+@media (max-width: 1020px) {
+  .bit-manager-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .bit-shop-list,
+  .bit-pool-list {
+    max-height: none;
+  }
+}

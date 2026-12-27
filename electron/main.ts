@@ -58,7 +58,13 @@ import { AiImageService } from './ai-image-service';
 import { testProviderConnection } from './ai-image-providers';
 import { ModelClient } from './model-client';
 import { BridgeSetup, ensureBrowserReady, stageBridgeRuntime } from './bridge-setup';
-import { BitBrowserClient } from './bitbrowser-client';
+import {
+  BITBROWSER_DEFAULT_URL,
+  BitBrowserClient,
+  getDefaultBitBrowserApiUrl,
+  normalizeBitBrowserApiUrl,
+  setDefaultBitBrowserApiUrl,
+} from './bitbrowser-client';
 import { exportBrowserExtension } from './browser-installation';
 import { exportProductFiles, productWorkbookTemplate } from './workbook-export';
 import { ShopCollector } from './shop-collector';
@@ -409,6 +415,14 @@ else {
         false,
       );
       store = await Store.open(app.getPath('userData'));
+      const savedBitConfig = store.setting<{ apiUrl?: string }>('bitbrowser');
+      if (savedBitConfig?.value?.apiUrl) {
+        try {
+          setDefaultBitBrowserApiUrl(savedBitConfig.value.apiUrl);
+        } catch {
+          setDefaultBitBrowserApiUrl(BITBROWSER_DEFAULT_URL);
+        }
+      }
       // 二进制放到用户数据目录（按内容哈希分目录），App 更新不会碰正在运行的进程。
       const bridgeRoot = await stageBridgeRuntime(resource(), app.getPath('userData')).catch(() =>
         resource(),
@@ -1279,21 +1293,59 @@ else {
           typeof rawApiUrl === 'string' && rawApiUrl.trim() ? rawApiUrl.trim() : undefined;
         try {
           const client = new BitBrowserClient(apiUrl);
-          const health = await client.check();
-          if (!health.available) {
-            return { ...health, profiles: [] };
-          }
-          const profiles = await client.listProfiles();
-          return { ...health, profiles };
+          return await client.inspectProfiles();
         } catch (error) {
           return {
             available: false,
             message: (error as Error).message || '比特浏览器不可用',
-            apiUrl: apiUrl || 'http://127.0.0.1:54345',
+            apiUrl: apiUrl || getDefaultBitBrowserApiUrl(),
+            checkedAt: new Date().toISOString(),
             profiles: [],
           };
         }
       });
+      handler('bitbrowser:get-config', () => ({
+        apiUrl: getDefaultBitBrowserApiUrl(),
+      }));
+      handler(
+        'bitbrowser:save-config',
+        async (rawApiUrl: unknown) => {
+          const normalized = normalizeBitBrowserApiUrl(
+            typeof rawApiUrl === 'string' ? rawApiUrl : undefined,
+          );
+          store.saveSetting('bitbrowser', { apiUrl: normalized }, '');
+          setDefaultBitBrowserApiUrl(normalized);
+          const client = new BitBrowserClient(normalized);
+          return await client.inspectProfiles();
+        },
+        true,
+      );
+      handler(
+        'bitbrowser:open',
+        async (payload: { profileId?: string; apiUrl?: string }) => {
+          const profileId = String(payload?.profileId || '').trim();
+          if (!profileId) throw new Error('请选择要打开的比特浏览器窗口');
+          const apiUrl =
+            typeof payload?.apiUrl === 'string' && payload.apiUrl.trim()
+              ? payload.apiUrl.trim()
+              : undefined;
+          const client = new BitBrowserClient(apiUrl);
+          return await client.openProfile(profileId);
+        },
+        true,
+      );
+      handler(
+        'shops:bind-browser',
+        (payload: { shopId?: string; browserProfile?: Shop['browserProfile'] | null }) => {
+          guardAgent();
+          const shopId = String(payload?.shopId || '').trim();
+          const browserProfile =
+            payload?.browserProfile === undefined ? null : payload.browserProfile;
+          shopService.bindBrowser(shopId, browserProfile);
+          return workspace();
+        },
+        true,
+      );
       handler(
         'shops:save',
         async (raw: ShopInput) => {

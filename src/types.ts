@@ -163,11 +163,17 @@ export type BitBrowserProfileInfo = {
   cdpSupported: boolean;
   status: number;
   remark: string;
+  /** 窗口当前是否运行中（来自本机只读查询）。 */
+  running?: boolean;
+  /** 窗口当前本机调试端口（运行中时返回）。 */
+  debugPort?: string;
 };
 export type BitBrowserListResult = {
   available: boolean;
   message: string;
   apiUrl: string;
+  latencyMs?: number;
+  checkedAt?: string;
   profiles: BitBrowserProfileInfo[];
 };
 export type ShopListingPriceMode = 'none' | 'percent' | 'fixed';
@@ -594,6 +600,20 @@ export interface DesktopApi {
   browserConnection(): Promise<BrowserConnectionStatus>;
   /** 查询本机比特浏览器在线状态与窗口列表（脱敏，不含代理密码）。 */
   bitbrowserList(apiUrl?: string): Promise<BitBrowserListResult>;
+  /** 获取本机保存的比特浏览器 Local API 地址。 */
+  bitbrowserGetConfig(): Promise<{ apiUrl: string }>;
+  /** 保存比特浏览器 Local API 地址并返回最新检测结果。 */
+  bitbrowserSaveConfig(apiUrl: string): Promise<BitBrowserListResult>;
+  /** 手动打开指定的比特浏览器窗口。 */
+  bitbrowserOpen(
+    profileId: string,
+    apiUrl?: string,
+  ): Promise<{ profileId: string; http: string; ws: string }>;
+  /** 单独绑定、换绑或解绑店铺的比特浏览器窗口。 */
+  bindShopBrowser(input: {
+    shopId: string;
+    browserProfile: ShopBrowserProfile | null;
+  }): Promise<Workspace>;
   /** 查询多店并发上新上限与当前活跃店铺。 */
   concurrencyGet(): Promise<{ maxConcurrentShops: number; activeShopIds: string[] }>;
   /** 设置多店并发上新上限（1~10 家，仅对独立比特窗口生效）。 */

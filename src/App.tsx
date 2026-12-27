@@ -10,6 +10,7 @@ import {
   Download,
   FileSpreadsheet,
   FolderOpen,
+  Globe,
   HardDrive,
   Inbox,
   LoaderCircle,
@@ -28,6 +29,7 @@ import type {
   EnvCheckReport,
   Product,
   Shop,
+  ShopBrowserProfile,
   TaskUpdate,
   Workspace,
   UpdateState,
@@ -42,6 +44,7 @@ import { AiImageProviderModal } from './AiImageProviderModal';
 import { AiImageStudio } from './AiImageStudio';
 import { ShopLogin } from './ShopLogin';
 import { BrowserSetup } from './BrowserSetup';
+import { BitBrowserManager, BitBrowserPickerModal } from './BitBrowserManager';
 import { Settings } from './Settings';
 import { EnvCheckDialog } from './EnvCheck';
 import {
@@ -75,11 +78,20 @@ import {
   Status,
 } from './components';
 
-type Page = 'products' | 'ai-image' | 'shops' | 'tasks' | 'collection' | 'settings' | 'sandbox';
+type Page =
+  | 'products'
+  | 'ai-image'
+  | 'shops'
+  | 'browsers'
+  | 'tasks'
+  | 'collection'
+  | 'settings'
+  | 'sandbox';
 const pages: Record<Page, string> = {
   products: '商品资料',
   'ai-image': 'AI 生图',
   shops: '店铺管理',
+  browsers: '浏览器管理',
   tasks: '执行记录',
   collection: '店铺商品采集',
   settings: '设置',
@@ -121,6 +133,7 @@ export default function App() {
   const [agentSettings, setAgentSettings] = useState(false);
   const [aiImageSettingsOpen, setAiImageSettingsOpen] = useState(false);
   const [shopEditor, setShopEditor] = useState<Shop | 'new' | null>(null);
+  const [quickBindShop, setQuickBindShop] = useState<Shop | null>(null);
   const [newShopPlatform, setNewShopPlatform] = useState<PlatformId>(DEFAULT_PLATFORM);
   const [picking, setPicking] = useState(false);
   const [help, setHelp] = useState(false);
@@ -638,6 +651,7 @@ export default function App() {
                   title: '店铺与执行',
                   items: [
                     { id: 'shops', Icon: Store },
+                    { id: 'browsers', Icon: Globe },
                     { id: 'tasks', Icon: ClipboardList },
                   ],
                 },
@@ -684,10 +698,10 @@ export default function App() {
                 type="button"
                 className="sidebar-local"
                 onClick={() => {
-                  setPage('settings');
+                  setPage('browsers');
                   void checkBrowser(false);
                 }}
-                title="点击管理比特浏览器连接与多店并发设置"
+                title="点击打开比特浏览器管理与窗口绑定"
               >
                 <div className="local-status">
                   <span
@@ -1336,6 +1350,7 @@ export default function App() {
               updateState={updateState}
               encryptionAvailable={data.encryptionAvailable}
               onCheckBrowser={() => void checkBrowser(false)}
+              onManageBrowsers={() => setPage('browsers')}
               onBrowserSetup={showBrowserSetup}
               onAgentSettings={() => setAgentSettings(true)}
               onAiImageSettings={() => setAiImageSettingsOpen(true)}
@@ -1363,6 +1378,26 @@ export default function App() {
               }}
               onEdit={setShopEditor}
               onLogin={setLoginShop}
+              onManageBrowsers={() => setPage('browsers')}
+              onBindBrowser={(shop) => {
+                setQuickBindShop(shop);
+                void checkBrowser(false);
+              }}
+              onOpenBrowser={async (shop) => {
+                if (shop.browserProfile?.provider !== 'bitbrowser') return;
+                try {
+                  await window.desktop.bitbrowserOpen(
+                    shop.browserProfile.profileId,
+                    shop.browserProfile.apiUrl,
+                  );
+                  setNotice(
+                    `已打开「${shop.name}」对应的比特窗口${shop.browserProfile.profileSeq ? ` #${shop.browserProfile.profileSeq}` : ''}`,
+                  );
+                  void checkBrowser(false, true);
+                } catch (err) {
+                  setNotice((err as Error).message || '打开比特浏览器窗口失败');
+                }
+              }}
               onRemove={async (shop) => {
                 const next = await window.desktop.removeShop(shop.id);
                 acceptWorkspace(next);
@@ -1371,6 +1406,28 @@ export default function App() {
                 setNotice(`已删除店铺「${shop.name}」`);
               }}
               disabled={!!fatal || loading || running}
+            />
+          ) : null}
+          {page === 'browsers' ? (
+            <BitBrowserManager
+              shops={data.shops}
+              bitStatus={bitStatus}
+              checking={checkingBrowser}
+              disabled={!!fatal || loading || running}
+              onRefresh={() => checkBrowser(false)}
+              onBitStatusChanged={setBitStatus}
+              onBindShopBrowser={async (shop: Shop, profile: ShopBrowserProfile | null) => {
+                const next = await window.desktop.bindShopBrowser({
+                  shopId: shop.id,
+                  browserProfile: profile,
+                });
+                acceptWorkspace(next);
+              }}
+              onAddShop={(platform) => {
+                setNewShopPlatform(platform);
+                setShopEditor('new');
+              }}
+              onNotice={setNotice}
             />
           ) : null}
           {page === 'tasks' ? (
@@ -1505,6 +1562,7 @@ export default function App() {
       {shopEditor ? (
         <ShopEditor
           initial={shopEditor === 'new' ? undefined : shopEditor}
+          shops={data.shops}
           platform={shopEditor === 'new' ? newShopPlatform : undefined}
           encryptionAvailable={data.encryptionAvailable}
           onClose={() => setShopEditor(null)}
@@ -1513,6 +1571,43 @@ export default function App() {
             setActiveShopId(shopId);
             setNotice('店铺登录信息已保存');
           }}
+        />
+      ) : null}
+      {quickBindShop ? (
+        <BitBrowserPickerModal
+          title={`为「${quickBindShop.name}」选择浏览器编号`}
+          shopName={quickBindShop.name}
+          shopAccount={quickBindShop.account}
+          platform={normalizePlatform(quickBindShop.platform)}
+          currentProfileId={
+            quickBindShop.browserProfile?.provider === 'bitbrowser'
+              ? quickBindShop.browserProfile.profileId
+              : undefined
+          }
+          shops={data.shops}
+          excludeShopId={quickBindShop.id}
+          profiles={bitStatus?.profiles || []}
+          available={Boolean(bitStatus?.available)}
+          loading={checkingBrowser}
+          errorMessage={bitStatus?.message}
+          onRefresh={() => checkBrowser(false)}
+          onConfirm={async (profile) => {
+            const next = await window.desktop.bindShopBrowser({
+              shopId: quickBindShop.id,
+              browserProfile: {
+                provider: 'bitbrowser',
+                profileId: profile.id,
+                profileSeq: profile.seq,
+                profileName: profile.name,
+              },
+            });
+            acceptWorkspace(next);
+            setNotice(
+              `已将「${quickBindShop.name}」绑定到 Bit #${profile.seq}（${profile.name || '未命名窗口'}）`,
+            );
+            setQuickBindShop(null);
+          }}
+          onClose={() => setQuickBindShop(null)}
         />
       ) : null}
       {picking ? (

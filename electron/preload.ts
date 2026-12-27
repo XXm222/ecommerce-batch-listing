@@ -51,6 +51,11 @@ const api: DesktopApi = {
   },
   browserConnection: () => call('browser:connection'),
   bitbrowserList: (apiUrl?: string) => call('bitbrowser:list', apiUrl),
+  bitbrowserGetConfig: () => call('bitbrowser:get-config'),
+  bitbrowserSaveConfig: (apiUrl: string) => call('bitbrowser:save-config', apiUrl),
+  bitbrowserOpen: (profileId: string, apiUrl?: string) =>
+    call('bitbrowser:open', { profileId, apiUrl }),
+  bindShopBrowser: (input) => call('shops:bind-browser', input),
   concurrencyGet: () => call('concurrency:get'),
   concurrencySet: (maxConcurrentShops: number) => call('concurrency:set', maxConcurrentShops),
   repairBrowserConnection: () => call('browser:repair'),

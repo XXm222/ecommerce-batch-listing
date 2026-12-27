@@ -187,4 +187,62 @@ export class ShopService {
     this.store.saveShop(shop, secret);
     return shop;
   }
+
+  /**
+   * 单独绑定、更换或解绑店铺的比特浏览器窗口。
+   * 不修改店铺密码、账号或后台身份绑定，仅校验任务互斥与同平台窗口防冲突。
+   */
+  bindBrowser(shopId: string, rawProfile: ShopBrowserProfile | null): Shop {
+    if (!shopId || !uuid.test(shopId)) throw new Error('店铺标识无效');
+    if (this.isBusy(shopId)) {
+      throw new Error('该店铺正在执行任务，请等待任务结束后再调整浏览器绑定');
+    }
+    const allShops = this.store.all<Shop>('shops');
+    const existing = allShops.find((s) => s.id === shopId);
+    if (!existing) throw new Error('店铺不存在，请刷新后重试');
+    const platform = normalizePlatform(existing.platform);
+    const others = allShops.filter((s) => s.id !== shopId);
+
+    let browserProfile: ShopBrowserProfile | undefined;
+    if (rawProfile !== null) {
+      if (rawProfile.provider !== 'bitbrowser') {
+        throw new Error('不支持的隔离浏览器类型');
+      }
+      const profileId = String(rawProfile.profileId || '').trim();
+      if (!profileId || profileId.length > 128) {
+        throw new Error('请选择有效的比特浏览器窗口');
+      }
+      const apiUrl = rawProfile.apiUrl ? normalizeBitBrowserApiUrl(rawProfile.apiUrl) : undefined;
+      const profileClash = others.find(
+        (s) =>
+          normalizePlatform(s.platform) === platform &&
+          s.browserProfile?.provider === 'bitbrowser' &&
+          s.browserProfile.profileId === profileId,
+      );
+      if (profileClash) {
+        throw new Error(
+          `该比特浏览器窗口已绑定到店铺「${profileClash.name}」，请勿在同一平台重复绑定`,
+        );
+      }
+      browserProfile = {
+        provider: 'bitbrowser',
+        profileId,
+        ...(typeof rawProfile.profileSeq === 'number' && Number.isFinite(rawProfile.profileSeq)
+          ? { profileSeq: rawProfile.profileSeq }
+          : {}),
+        ...(typeof rawProfile.profileName === 'string' && rawProfile.profileName.trim()
+          ? { profileName: rawProfile.profileName.trim().slice(0, 80) }
+          : {}),
+        ...(apiUrl ? { apiUrl } : {}),
+      };
+    }
+
+    const updated: Shop = {
+      ...existing,
+      browserProfile,
+      updatedAt: new Date().toISOString(),
+    };
+    this.store.saveShop(updated, this.store.secret(existing.id));
+    return updated;
+  }
 }

@@ -13,6 +13,9 @@ import {
   LogIn,
   MoreHorizontal,
   Pencil,
+  Globe,
+  Link2,
+  Play,
 } from 'lucide-react';
 import type {
   Asset,
@@ -50,6 +53,7 @@ import {
 import { accountKey, accountKind, normalizePddAccount } from './shop-account';
 import { rimDiameterLabel } from './pdd-rim';
 import { PictureEditor, SkuEditor } from './ProductEditors';
+import { BitBrowserPickerModal } from './BitBrowserManager';
 import {
   DEFAULT_PLATFORM,
   PLATFORMS,
@@ -1243,6 +1247,9 @@ export function ShopManagement({
   onEdit,
   onLogin,
   onRemove,
+  onBindBrowser,
+  onOpenBrowser,
+  onManageBrowsers,
   disabled,
 }: {
   shops: Shop[];
@@ -1252,6 +1259,9 @@ export function ShopManagement({
   onEdit: (shop: Shop) => void;
   onLogin: (shop: Shop) => void;
   onRemove: (shop: Shop) => void;
+  onBindBrowser?: (shop: Shop) => void;
+  onOpenBrowser?: (shop: Shop) => void;
+  onManageBrowsers?: () => void;
   disabled: boolean;
 }) {
   const [search, setSearch] = useState('');
@@ -1295,6 +1305,14 @@ export function ShopManagement({
           <h1>店铺管理</h1>
           <p>按平台维护店铺登录信息，支持一键核对后台身份与编号绑定</p>
         </div>
+        {onManageBrowsers ? (
+          <div className="page-actions">
+            <button type="button" className="button" onClick={onManageBrowsers}>
+              <Globe size={15} strokeWidth={1.75} aria-hidden="true" />
+              浏览器管理
+            </button>
+          </div>
+        ) : null}
       </div>
       <div className="platform-workspace">
         <aside className="platform-panel" aria-label="店铺平台">
@@ -1434,16 +1452,38 @@ export function ShopManagement({
                                       {bind.label}
                                     </span>
                                     {shop.browserProfile?.provider === 'bitbrowser' ? (
-                                      <span
-                                        className="shop-bound-id"
+                                      <button
+                                        type="button"
+                                        className="shop-bound-id shop-bound-btn"
                                         style={{ marginLeft: 6 }}
-                                        title={`比特浏览器免扩展直连（${shop.browserProfile.profileName || shop.browserProfile.profileId}）`}
+                                        disabled={disabled}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onSelect(shop.id);
+                                          onBindBrowser?.(shop);
+                                        }}
+                                        title={`点击更换比特窗口（当前：${shop.browserProfile.profileName || shop.browserProfile.profileId}）`}
                                       >
                                         比特
                                         {shop.browserProfile.profileSeq
                                           ? ` #${shop.browserProfile.profileSeq}`
                                           : ''}
-                                      </span>
+                                      </button>
+                                    ) : onBindBrowser ? (
+                                      <button
+                                        type="button"
+                                        className="shop-unbound-tag shop-bound-btn"
+                                        style={{ marginLeft: 6 }}
+                                        disabled={disabled}
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onSelect(shop.id);
+                                          onBindBrowser(shop);
+                                        }}
+                                        title="点击绑定本机比特浏览器窗口"
+                                      >
+                                        + 绑定比特窗口
+                                      </button>
                                     ) : null}
                                   </>
                                 );
@@ -1577,6 +1617,42 @@ export function ShopManagement({
             <Pencil size={14} strokeWidth={1.75} />
             <span>编辑登录信息</span>
           </button>
+          {onBindBrowser ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="platform-popover-item"
+              onClick={() => {
+                const targetShop = menu.shop;
+                setMenu(null);
+                onSelect(targetShop.id);
+                onBindBrowser(targetShop);
+              }}
+            >
+              <Link2 size={14} strokeWidth={1.75} />
+              <span>
+                {menu.shop.browserProfile?.provider === 'bitbrowser'
+                  ? '更换比特浏览器窗口'
+                  : '绑定比特浏览器窗口'}
+              </span>
+            </button>
+          ) : null}
+          {onOpenBrowser && menu.shop.browserProfile?.provider === 'bitbrowser' ? (
+            <button
+              type="button"
+              role="menuitem"
+              className="platform-popover-item"
+              onClick={() => {
+                const targetShop = menu.shop;
+                setMenu(null);
+                onSelect(targetShop.id);
+                onOpenBrowser(targetShop);
+              }}
+            >
+              <Play size={14} strokeWidth={1.75} />
+              <span>打开比特浏览器</span>
+            </button>
+          ) : null}
           <div className="popover-divider" role="separator" />
           <button
             type="button"
@@ -1667,12 +1743,15 @@ export function ShopManagement({
 }
 export function ShopEditor({
   initial,
+  shops = [],
   platform = DEFAULT_PLATFORM,
   onClose,
   onSaved,
   encryptionAvailable,
 }: {
   initial?: Shop;
+  /** 全部店铺列表，用于选窗弹窗显示哪些窗口已被其他店铺占用。 */
+  shops?: Shop[];
   /** 新增店铺时的默认平台；已有店铺固定沿用自身平台。 */
   platform?: PlatformId;
   onClose: () => void;
@@ -1695,9 +1774,18 @@ export function ShopEditor({
   const [bitProfileId, setBitProfileId] = useState<string>(
     initial?.browserProfile?.profileId || '',
   );
+  const [bitProfileSnap, setBitProfileSnap] = useState<{
+    seq?: number;
+    name?: string;
+  }>({
+    seq: initial?.browserProfile?.profileSeq,
+    name: initial?.browserProfile?.profileName,
+  });
   const [bitProfiles, setBitProfiles] = useState<BitBrowserProfileInfo[]>([]);
+  const [bitAvailable, setBitAvailable] = useState(false);
   const [bitLoading, setBitLoading] = useState(false);
   const [bitNotice, setBitNotice] = useState('');
+  const [bitPickerOpen, setBitPickerOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [closing, setClosing] = useState(false);
@@ -1708,6 +1796,7 @@ export function ShopEditor({
     setBitNotice('');
     try {
       const res = await window.desktop.bitbrowserList();
+      setBitAvailable(Boolean(res.available));
       if (!res.available) {
         setBitProfiles([]);
         setBitNotice(res.message || '未检测到本机比特浏览器，请先启动比特浏览器客户端');
@@ -1720,6 +1809,7 @@ export function ShopEditor({
         );
       }
     } catch (e) {
+      setBitAvailable(false);
       setBitProfiles([]);
       setBitNotice((e as Error).message || '读取比特浏览器窗口列表失败');
     } finally {
@@ -1775,8 +1865,8 @@ export function ShopEditor({
         browserProfile = {
           provider: 'bitbrowser',
           profileId: bitProfileId,
-          profileSeq: picked?.seq ?? initial?.browserProfile?.profileSeq,
-          profileName: picked?.name ?? initial?.browserProfile?.profileName,
+          profileSeq: picked?.seq ?? bitProfileSnap.seq ?? initial?.browserProfile?.profileSeq,
+          profileName: picked?.name ?? bitProfileSnap.name ?? initial?.browserProfile?.profileName,
         };
       }
       const name = resolveShopName(form.name);
@@ -1809,7 +1899,7 @@ export function ShopEditor({
         title={initial ? '编辑店铺' : '添加店铺'}
         onClose={requestClose}
         busy={busy}
-        open={!closing}
+        open={!closing && !bitPickerOpen}
       >
         <form ref={formRef} onSubmit={submit}>
           <div className="modal-body shop-form compact-shop-form">
@@ -1911,37 +2001,59 @@ export function ShopEditor({
                 <div className="shop-form-row">
                   <span className="shop-form-label">比特窗口</span>
                   <div className="shop-bit-field">
-                    <div className="shop-bit-picker">
-                      <select
-                        aria-label="绑定比特浏览器窗口"
-                        value={bitProfileId}
-                        onChange={(e) => setBitProfileId(e.target.value)}
-                      >
-                        <option value="">
-                          {bitLoading ? '正在读取本机比特浏览器窗口…' : '请选择比特浏览器窗口'}
-                        </option>
-                        {bitProfileId && !bitProfiles.some((p) => p.id === bitProfileId) ? (
-                          <option value={bitProfileId}>
-                            {`已绑定窗口 ${initial?.browserProfile?.profileSeq ? `#${initial.browserProfile.profileSeq} ` : ''}${initial?.browserProfile?.profileName || bitProfileId}`}
-                          </option>
-                        ) : null}
-                        {bitProfiles.map((p) => (
-                          <option key={p.id} value={p.id} disabled={!p.cdpSupported}>
-                            {`#${p.seq} · ${p.name || '未命名'}（${p.coreProduct} ${p.coreVersion}${p.cdpSupported ? '' : ' · 不支持 CDP'}）`}
-                          </option>
-                        ))}
-                      </select>
-                      <button
-                        type="button"
-                        className="button shop-bit-refresh"
-                        disabled={bitLoading || busy}
-                        onClick={() => void loadBitProfiles()}
-                      >
-                        {bitLoading ? '读取中…' : '刷新窗口'}
-                      </button>
-                    </div>
+                    {(() => {
+                      const picked = bitProfiles.find((p) => p.id === bitProfileId);
+                      const seq = picked?.seq ?? bitProfileSnap.seq ?? initial?.browserProfile?.profileSeq;
+                      const winName =
+                        picked?.name || bitProfileSnap.name || initial?.browserProfile?.profileName;
+                      return (
+                        <div
+                          className={`shop-bit-selector-card ${bitProfileId ? 'is-picked' : ''}`}
+                        >
+                          {bitProfileId ? (
+                            <div className="shop-bit-selected-info">
+                              <span className="bit-seq-badge">
+                                {seq !== undefined ? `Bit #${seq}` : 'Bit'}
+                              </span>
+                              <div className="shop-bit-selected-copy">
+                                <strong>{winName || bitProfileId}</strong>
+                                <span>
+                                  {picked?.running
+                                    ? `运行中${picked.debugPort ? ` · :${picked.debugPort}` : ''}`
+                                    : picked?.remark ||
+                                      (bitLoading ? '正在同步窗口状态…' : '已选择免扩展直连窗口')}
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="shop-bit-empty-copy">
+                              <strong>
+                                {bitLoading ? '正在读取本机比特浏览器窗口…' : '尚未选择比特浏览器窗口'}
+                              </strong>
+                              <span>
+                                {bitAvailable
+                                  ? `本机共检测到 ${bitProfiles.length} 个窗口，点右侧按钮搜索并选择`
+                                  : bitNotice || '启动比特浏览器客户端后可搜索并绑定窗口'}
+                              </span>
+                            </div>
+                          )}
+                          <button
+                            type="button"
+                            className={`button ${bitProfileId ? '' : 'primary'}`}
+                            disabled={busy}
+                            onClick={() => {
+                              setBitPickerOpen(true);
+                              void loadBitProfiles();
+                            }}
+                          >
+                            <Link2 size={14} strokeWidth={1.75} aria-hidden="true" />
+                            {bitProfileId ? '更换窗口' : '选择窗口'}
+                          </button>
+                        </div>
+                      );
+                    })()}
                     <span className="shop-field-hint">
-                      {bitNotice || '仅支持 Chrome 内核窗口，执行时自动免扩展直连'}
+                      {bitNotice || '支持按编号、名称、备注搜索；仅 Chrome 内核窗口支持免扩展直连'}
                     </span>
                   </div>
                 </div>
@@ -1993,6 +2105,33 @@ export function ShopEditor({
           </footer>
         </form>
       </Modal>
+      {bitPickerOpen ? (
+        <BitBrowserPickerModal
+          title={
+            form.name.trim()
+              ? `为「${form.name.trim()}」选择浏览器编号`
+              : '选择比特浏览器窗口'
+          }
+          shopName={form.name.trim() || initial?.name || '新建店铺'}
+          shopAccount={form.account.trim() || initial?.account || ''}
+          platform={chosenPlatform}
+          currentProfileId={bitProfileId || undefined}
+          shops={shops}
+          excludeShopId={initial?.id}
+          profiles={bitProfiles}
+          available={bitAvailable}
+          loading={bitLoading}
+          errorMessage={bitNotice}
+          confirmLabel="确认选择"
+          onRefresh={loadBitProfiles}
+          onConfirm={(profile) => {
+            setBitProfileId(profile.id);
+            setBitProfileSnap({ seq: profile.seq, name: profile.name });
+            setBitPickerOpen(false);
+          }}
+          onClose={() => setBitPickerOpen(false)}
+        />
+      ) : null}
       {closing ? (
         <Modal
           title="店铺信息尚未保存"
@@ -2541,6 +2680,7 @@ export function ShopPicker({
       </Modal>
       {adding ? (
         <ShopEditor
+          shops={shops}
           encryptionAvailable={encryptionAvailable}
           onClose={() => setAdding(false)}
           onSaved={async (id) => {
