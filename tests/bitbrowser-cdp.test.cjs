@@ -276,8 +276,8 @@ test('ShopService 保存/清除比特浏览器窗口绑定并拦截同平台重�
   );
   try {
     const shopA = await service.save({
-      name: 'Mandla旗舰店',
-      account: 'Mandla旗舰店:小秘',
+      name: '示例旗舰店',
+      account: '示例旗舰店:演示运营',
       password: 'demo-password',
       platform: 'pdd',
       browserProfile: {
@@ -304,7 +304,7 @@ test('ShopService 保存/清除比特浏览器窗口绑定并拦截同平台重�
             profileId: '36c698cdc37c456dadaf3fcf363dfbc4',
           },
         }),
-      /已绑定到店铺「Mandla旗舰店」/,
+      /已绑定到店铺「示例旗舰店」/,
     );
 
     // 显式传 null 时清除比特绑定，切回系统浏览器
@@ -341,7 +341,7 @@ test('ShopService 保存/清除比特浏览器窗口绑定并拦截同平台重�
           provider: 'bitbrowser',
           profileId: '36c698cdc37c456dadaf3fcf363dfbc4',
         }),
-      /已绑定到店铺「Mandla旗舰店」/,
+      /已绑定到店铺「示例旗舰店」/,
     );
     const unbound = service.bindBrowser(shopA.id, null);
     assert.equal(unbound.browserProfile, undefined);
@@ -377,7 +377,7 @@ test('maskBitBrowserRemark 脱敏备注中的手机号，inspectProfiles 合并�
                 {
                   id: 'win-1',
                   seq: 1,
-                  name: '拼多多-01 Mandla旗舰店',
+                  name: '拼多多-01 示例旗舰店',
                   coreProduct: 'chrome',
                   coreVersion: '148',
                   status: 1,

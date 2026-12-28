@@ -50,8 +50,8 @@ test('端到端闭环：AI 生图 -> 确认写入商品库 -> 多店并发选店
     // 1. 准备两家绑定独立比特窗口的拼多多店铺
     const shop1 = {
       id: 'shop-bit-3',
-      name: 'Mandla旗舰店',
-      account: 'Mandla:01',
+      name: '星选家居旗舰店',
+      account: 'Xingxuan:01',
       credentialsSaved: true,
       platform: 'pdd',
       updatedAt: new Date().toISOString(),
