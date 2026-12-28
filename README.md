@@ -207,16 +207,12 @@ pnpm build          # 生产构建
 - **免费商用（Apache-2.0）**：本项目全部代码与能力均按 [Apache License 2.0](LICENSE) 开源，**个人自营网店、企业多店运营及团队内部部署均可免费商用**。
 - **类目适配政策**：
   - **自行适配免费**：欢迎依据源码自由扩展任意平台或叶子类目，也欢迎提交 PR 共建；
-  - **代做类目适配收费**：若无研发团队、需要我们针对特定平台/叶子类目/特殊资质流程做专项适配与真店联调，可通过下方微信或邮箱沟通需求。
+  - **代做类目适配收费**：若无研发团队、需要我们针对特定平台/叶子类目/特殊资质流程做专项适配与真店联调，可通过上方 QQ 交流群（`1074746140`）或下方邮箱沟通需求。
 - **二次分发须注明出处**：依据 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)，无论是否修改或商用，**二次分发源码、重新打包安装包或发布衍生项目时，必须清晰保留原项目名称与仓库地址**（`电商批量上架助手 / 商品运营台项目 · https://github.com/XXm222/ecommerce-batch-listing`），随附完整的 `LICENSE` 与 `NOTICE` 文件。
 
 <p align="center">
-  <a href="https://xxm222.github.io/ecommerce-batch-listing/#contact"><img src="docs/assets/contact-wechat.png" width="144" alt="微信咨询二维码一"></a>
-  &nbsp;&nbsp;
-  <a href="https://xxm222.github.io/ecommerce-batch-listing/#contact"><img src="docs/assets/wechat-secondary.png" width="144" alt="微信咨询二维码二"></a>
-  <br>
-  <sub>扫码添加微信，备注「上架助手 · 类目适配」（联系时请附经营平台、类目路径与规格示例）</sub><br>
-  <a href="mailto:suhmyh@foxmail.com">suhmyh@foxmail.com</a> · <a href="https://xxm222.github.io/ecommerce-batch-listing/#contact">咨询类目适配服务</a>
+  <sub>类目适配咨询请附经营平台、类目路径与规格示例</sub><br>
+  <a href="mailto:suhmyh@foxmail.com">suhmyh@foxmail.com</a> · <a href="#加入交流群">QQ 交流群 1074746140</a> · <a href="https://xxm222.github.io/ecommerce-batch-listing/#contact">咨询类目适配服务</a>
 </p>
 
 ---
