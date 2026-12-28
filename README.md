@@ -15,6 +15,7 @@
   <a href="#平台与类目覆盖">平台与模板</a> ·
   <a href="#3-分钟快速上手">快速上手</a> ·
   <a href="#mcp-与二次开发">MCP 与开发</a> ·
+  <a href="#加入交流群">交流群</a> ·
   <a href="#请作者喝杯咖啡">请喝咖啡</a> ·
   <a href="#开源许可与类目适配服务">免费商用与定制</a> ·
   <a href="https://github.com/XXm222/shop-pulse">姐妹项目 ShopPulse ↗</a>
@@ -185,6 +186,19 @@ pnpm build          # 生产构建
 ```
 
 </details>
+
+---
+
+## 加入交流群
+
+欢迎加入 QQ 讨论群交流使用技巧、拼多多 / 淘宝 / 抖店上架经验与问题反馈：
+
+<p align="center">
+  <img src="docs/assets/qq-group.png" width="220" alt="QQ 交流群二维码 · 电商批量上架讨论群（群号 1074746140）">
+  <br>
+  <strong>电商批量上架讨论群</strong> · QQ 群号：<code>1074746140</code><br>
+  <sub>打开手机 QQ 扫一扫二维码，或直接搜索群号加入群聊</sub>
+</p>
 
 ---
 
