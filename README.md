@@ -131,27 +131,6 @@
 
 ---
 
-## 交流群与支持项目
-
-<table>
-  <tr>
-    <td align="center" width="50%">
-      <strong>💬 加入 QQ 讨论群</strong><br>
-      <sub>电商批量上架讨论群 · 群号 <code>1074746140</code></sub><br><br>
-      <img src="docs/assets/qq-group.png" width="190" alt="QQ 交流群二维码 · 电商批量上架讨论群（群号 1074746140）"><br><br>
-      <sub>进群前请先阅读 <a href="docs/新手图文教程.md">小白图文教程</a>；<br>反馈报错请附软件导出的「脱敏诊断包」或诊断截图。</sub>
-    </td>
-    <td align="center" width="50%">
-      <strong>☕ 请作者喝杯咖啡</strong><br>
-      <sub>自愿赞赏 · 感谢支持持续维护与适配</sub><br><br>
-      <img src="docs/assets/alipay-coffee.jpg" width="190" alt="支付宝赞赏码 · 请作者喝杯咖啡"><br><br>
-      <sub>如果本工具帮你省下了做图与逐店铺货的时间，<br>欢迎点个 <strong>Star ⭐</strong> 或扫码请作者喝杯咖啡！</sub>
-    </td>
-  </tr>
-</table>
-
----
-
 ## 开源许可与类目适配服务
 
 - **免费商用（Apache-2.0）**：全部代码与能力（含原 Pro 功能）均按 [Apache License 2.0](LICENSE) 开源，**个人自营网店、企业多店运营及团队内部部署均可免费商用**。
@@ -209,5 +188,26 @@ pnpm build          # 生产构建
 ## 同系列开源项目
 
 - **[ShopPulse](https://github.com/XXm222/shop-pulse)**（MIT 开源免费商用）：铺完货后的日常盯盘与客服复盘搭档——多平台电商经营监控 + 客服聊天自动质检，已适配拼多多、淘宝 / 天猫、抖店、京东，内置指纹浏览器多店定时采集与只读 MCP，纯 SQLite + Docker 开箱即用。
+
+---
+
+## 交流群与支持项目
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <strong>💬 加入 QQ 讨论群</strong><br>
+      <sub>电商批量上架讨论群 · 群号 <code>1074746140</code></sub><br><br>
+      <img src="docs/assets/qq-group.png" width="190" alt="QQ 交流群二维码 · 电商批量上架讨论群（群号 1074746140）"><br><br>
+      <sub>进群前请先阅读 <a href="docs/新手图文教程.md">小白图文教程</a>；<br>反馈报错请附软件导出的「脱敏诊断包」或诊断截图。</sub>
+    </td>
+    <td align="center" width="50%">
+      <strong>☕ 请作者喝杯咖啡</strong><br>
+      <sub>自愿赞赏 · 感谢支持持续维护与适配</sub><br><br>
+      <img src="docs/assets/alipay-coffee.jpg" width="190" alt="支付宝赞赏码 · 请作者喝杯咖啡"><br><br>
+      <sub>如果本工具帮你省下了做图与逐店铺货的时间，<br>欢迎点个 <strong>Star ⭐</strong> 或扫码请作者喝杯咖啡！</sub>
+    </td>
+  </tr>
+</table>
 
 <sub>第三方依赖与浏览器组件适用各自许可，详见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。</sub>
