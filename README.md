@@ -11,6 +11,7 @@
 
 <p align="center">
   <a href="https://xxm222.github.io/ecommerce-batch-listing/">官网</a> ·
+  <a href="docs/新手图文教程.md"><strong>小白图文教程</strong></a> ·
   <a href="#核心能力一览">核心能力</a> ·
   <a href="#平台与类目覆盖">平台与模板</a> ·
   <a href="#3-分钟快速上手">快速上手</a> ·
@@ -36,7 +37,8 @@
   最新正式版 <a href="https://github.com/XXm222/ecommerce-batch-listing/releases/tag/v0.2.2">v0.2.2</a> ·
   <a href="https://github.com/XXm222/ecommerce-batch-listing/releases/download/v0.2.2/SHA256SUMS.txt">SHA-256 校验值</a> ·
   <a href="CHANGELOG.md">更新记录</a> ·
-  <a href="项目文档/README.md">使用文档</a>
+  <a href="docs/新手图文教程.md"><strong>小白图文教程（一步一图）</strong></a> ·
+  <a href="项目文档/README.md">项目文档</a>
 </p>
 
 <p align="center">
